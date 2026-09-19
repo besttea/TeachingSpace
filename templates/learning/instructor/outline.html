@@ -7,6 +7,10 @@
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h2><i class="bi bi-stars text-warning"></i> AI 课程大纲：{{ course.title }}</h2>
         <div>
+            <span class="badge bg-info bg-opacity-25 text-info me-2">
+                <i class="bi bi-journal-text"></i>
+                素材来源：{% if course.classlib_source %}{{ course.classlib_source }}{% else %}自动匹配{% endif %}
+            </span>
             <a href="{% url 'learning:instructor-course-manage' course.slug %}"
                class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-gear"></i> 课程管理
@@ -44,6 +48,38 @@
         <i class="bi bi-stars"></i>
         <span id="designBannerText">AI 正在生成课程大纲，请稍候…</span>
     </div>
+
+    {% if not chapters %}
+    <!-- 大纲为空：AI 生成失败或尚未生成——提供一键重试（无需重建课程） -->
+    <div class="alert alert-warning">
+        <h5 class="mb-2"><i class="bi bi-exclamation-triangle"></i> 课程大纲为空</h5>
+        <p class="mb-2 small">
+            尚未生成章节。可直接重试 AI 生成，或到
+            <a href="{% url 'learning:instructor-course-manage' course.slug %}">课程管理</a>
+            手动添加章节。
+        </p>
+        <button class="btn btn-primary btn-sm" id="retryDesignBtn" onclick="retryDesign()">
+            <i class="bi bi-arrow-repeat"></i> 重新生成大纲
+        </button>
+        <label class="ms-2 small text-muted">
+            章节数
+            <input type="number" id="retryChapterCount" class="form-control form-control-sm d-inline-block"
+                   style="width:5rem" min="1" max="10"
+                   value="{{ user.preferences.default_chapter_count|default:3 }}">
+        </label>
+        <label class="ms-2 small text-muted">
+            每章单元数
+            <select id="retryLessonsPerChapter" class="form-select form-select-sm d-inline-block"
+                    style="width:7rem">
+                <option value="0" {% if not user.preferences.default_lessons_per_chapter %}selected{% endif %}>自动</option>
+                <option value="2" {% if user.preferences.default_lessons_per_chapter == 2 %}selected{% endif %}>固定 2</option>
+                <option value="3" {% if user.preferences.default_lessons_per_chapter == 3 %}selected{% endif %}>固定 3</option>
+                <option value="4" {% if user.preferences.default_lessons_per_chapter == 4 %}selected{% endif %}>固定 4</option>
+                <option value="5" {% if user.preferences.default_lessons_per_chapter == 5 %}selected{% endif %}>固定 5</option>
+            </select>
+        </label>
+    </div>
+    {% endif %}
 
     {% for item in chapters %}
     <div class="card mb-3">
@@ -98,36 +134,109 @@
 </div>
 
 <script>
+    const DESIGN_STATUS_URL = `/learning/api/courses/{{ course.id }}/design-status/`;
+
+    function showDesignBanner(text, isError) {
+        const banner = document.getElementById('designBanner');
+        banner.classList.remove('d-none');
+        banner.classList.toggle('alert-info', !isError);
+        banner.classList.toggle('alert-danger', !!isError);
+        document.getElementById('designBannerText').textContent = text;
+    }
+
     // 大纲异步生成轮询：running → 每 3 秒查状态，完成后刷新
     (async function pollDesignStatus() {
         const chapters = document.querySelectorAll('.card.mb-3').length;
         if (chapters > 0) return;  // 大纲已就绪
-        const banner = document.getElementById('designBanner');
         for (let attempt = 0; attempt < 100; attempt++) {
             try {
-                const resp = await fetch(`/learning/api/courses/{{ course.id }}/design-status/`);
+                const resp = await fetch(DESIGN_STATUS_URL);
                 const data = await resp.json();
-                const status = (data.status || {}).status;
-                if (status === 'running') {
-                    banner.classList.remove('d-none');
-                    banner.classList.add('alert-info');
-                    document.getElementById('designBannerText').textContent =
-                        'AI 正在生成课程大纲，请稍候…';
-                } else if (status === 'done') {
-                    location.reload();
+                const status = data.status || {};
+                if (status.status === 'running') {
+                    showDesignBanner('AI 正在生成课程大纲，请稍候…');
+                } else if (status.status === 'done') {
+                    if (status.chapters > 0) {
+                        // 防刷新风暴：空大纲时不再无限 reload
+                        const reloads = parseInt(sessionStorage.getItem('designReloads') || '0');
+                        sessionStorage.setItem('designReloads', reloads + 1);
+                        if (reloads < 3) { location.reload(); }
+                        else { showDesignBanner('大纲已就绪但页面未刷新，请手动刷新页面。'); }
+                    } else {
+                        sessionStorage.removeItem('designReloads');
+                        showDesignBanner('AI 未生成任何章节，请点击「重新生成大纲」重试。', true);
+                    }
                     return;
-                } else if (status === 'error') {
-                    banner.classList.remove('d-none');
-                    banner.classList.remove('alert-info');
-                    banner.classList.add('alert-danger');
-                    document.getElementById('designBannerText').textContent =
-                        '大纲生成失败，可手动添加章节：' + ((data.status || {}).error || '');
+                } else if (status.status === 'error') {
+                    sessionStorage.removeItem('designReloads');
+                    showDesignBanner('大纲生成失败，可点击「重新生成大纲」重试：' +
+                        (status.error || ''), true);
                     return;
                 }
             } catch (e) { /* transient */ }
             await new Promise(resolve => setTimeout(resolve, 3000));
         }
     })();
+
+    // 重新生成空大纲（无需重建课程）
+    async function retryDesign() {
+        const btn = document.getElementById('retryDesignBtn');
+        const count = document.getElementById('retryChapterCount');
+        const lpc = document.getElementById('retryLessonsPerChapter');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 生成中…';
+        showDesignBanner('AI 正在生成课程大纲，请稍候…');
+        try {
+            const resp = await fetch(`/learning/api/courses/{{ course.id }}/ai-design/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken,
+                          'Content-Type': 'application/x-www-form-urlencoded'},
+                body: `chapter_count=${encodeURIComponent(count ? count.value : 3)}` +
+                      `&lessons_per_chapter=${encodeURIComponent(lpc ? lpc.value : 0)}`
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+                showDesignBanner(data.error || '生成失败，请重试。', true);
+            } else if (data.queued) {
+                await pollGenerationProgress();
+                return;
+            } else if ((data.status || {}).status === 'done' &&
+                       (data.status || {}).chapters > 0) {
+                sessionStorage.removeItem('designReloads');
+                location.reload();
+                return;
+            } else {
+                showDesignBanner('大纲生成失败：' +
+                    ((data.status || {}).error || '模型未返回可用章节'), true);
+            }
+        } catch (e) {
+            showDesignBanner('生成失败，请重试。', true);
+        }
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-arrow-repeat"></i> 重新生成大纲';
+    }
+
+    // 重试后的进度轮询
+    async function pollGenerationProgress() {
+        for (let attempt = 0; attempt < 200; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 3000));
+            try {
+                const resp = await fetch(DESIGN_STATUS_URL);
+                const data = await resp.json();
+                const status = data.status || {};
+                if (status.status === 'done') {
+                    if (status.chapters > 0) { location.reload(); }
+                    else { showDesignBanner('AI 未生成任何章节，请重试或将章节数调小。', true); }
+                    return;
+                }
+                if (status.status === 'error') {
+                    showDesignBanner('大纲生成失败：' + (status.error || ''), true);
+                    return;
+                }
+            } catch (e) { /* transient — keep polling */ }
+        }
+        showDesignBanner('生成超时，请刷新页面查看结果。', true);
+    }
 
     async function generateLesson(lessonId) {
         const btn = document.getElementById(`gen-btn-${lessonId}`);

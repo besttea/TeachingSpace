@@ -118,6 +118,36 @@ class CourseDesignTaskTests(TestCase):
         self.assertEqual(status['status'], 'error')
         self.assertEqual(self.course.chapters.count(), 0)
 
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value=[])
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_empty_outline_publishes_error_not_done(self, skill_cls, _find):
+        """Zero chapters must never be published as 'done' — that silent
+        success is what hid the bug (user-reported 2026-09-18)."""
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        design_course_outline_task.delay(self.course.id)
+        status = course_design_status(self.course.id)
+        self.assertEqual(status['status'], 'error')
+        self.assertIn('大纲为空', status['error'])
+        self.assertNotIn('chapters', status)
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value=[])
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_published_counts_come_from_the_database(self, skill_cls, _find):
+        """Counts are read back from the DB (a rolled-back write once
+        published 'done' with counts the rows did not back)."""
+        skill_cls.return_value.run.return_value = {
+            'chapters': [
+                {'title': '第1章', 'lessons': [{'title': '1.1'}]},
+                {'title': '第2章 无单元', 'lessons': []},
+            ],
+            'lesson_count': 99,   # a lie — the DB has 1 lesson
+        }
+        design_course_outline_task.delay(self.course.id)
+        status = course_design_status(self.course.id)
+        self.assertEqual(status['status'], 'done')
+        self.assertEqual(status['chapters'], 2)
+        self.assertEqual(status['lessons'], 1)
+
 
 class KPExtractTaskTests(TestCase):
     """Knowledge-point extraction task: grounding chain, merge dedup,
@@ -217,8 +247,9 @@ class KPExtractTaskTests(TestCase):
 
 
 class CourseDesignChapterCountTests(TestCase):
-    """The instructor picks the chapter count on the create form — the
-    task must forward it (was hardcoded to 3)."""
+    """The instructor picks the outline knobs (chapter count, lessons per
+    chapter) on the create form — the task must forward both (the chapter
+    count was hardcoded to 3)."""
 
     def setUp(self):
         from django.core.cache import cache
@@ -245,3 +276,95 @@ class CourseDesignChapterCountTests(TestCase):
         design_course_outline_task.delay(self.course.id, chapter_count=99)
         self.assertEqual(
             skill_cls.return_value.run.call_args.kwargs['chapter_count'], 10)
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_task_forwards_lessons_per_chapter(self, skill_cls, _find):
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        design_course_outline_task.delay(
+            self.course.id, chapter_count=3, lessons_per_chapter=5)
+        self.assertEqual(
+            skill_cls.return_value.run.call_args.kwargs['lessons_per_chapter'], 5)
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_lessons_per_chapter_defaults_to_auto(self, skill_cls, _find):
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        design_course_outline_task.delay(self.course.id)
+        self.assertEqual(
+            skill_cls.return_value.run.call_args.kwargs['lessons_per_chapter'], 0)
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_lessons_per_chapter_clamped(self, skill_cls, _find):
+        """Junk/out-of-range form input must not reach the skill raw."""
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        for posted, expected in (('99', 6), ('-1', 0), ('abc', 0), (None, 0)):
+            with self.subTest(posted=posted):
+                design_course_outline_task.delay(
+                    self.course.id, lessons_per_chapter=posted)
+                self.assertEqual(
+                    skill_cls.return_value.run.call_args.kwargs[
+                        'lessons_per_chapter'], expected)
+
+
+class GroundingSourceTests(TestCase):
+    """The course's chosen ClassLib notebook pins every grounding call;
+    '' (the default) means auto-match across the whole library."""
+
+    NOTEBOOK = 'Python基础程序设计/第一课_基本数据结构.ipynb'
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.instructor = User.objects.create_user(
+            username='teacher', email='t@example.com',
+            password='StrongPass123!', user_type='instructor')
+
+    def _course(self, source=''):
+        return Course.objects.create(
+            title='接地课程', slug=f'ground-{source[:4] or "auto"}',
+            instructor=self.instructor, difficulty_level='beginner',
+            classlib_source=source)
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_outline_grounds_in_the_course_notebook(self, skill_cls, find_mock):
+        course = self._course(self.NOTEBOOK)
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        design_course_outline_task.delay(course.id)
+        self.assertEqual(find_mock.call_args.kwargs['source_notebook'],
+                         self.NOTEBOOK)
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_outline_auto_matches_without_a_source(self, skill_cls, find_mock):
+        course = self._course()
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        design_course_outline_task.delay(course.id)
+        self.assertIsNone(find_mock.call_args.kwargs['source_notebook'])
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.learning_agent.LearningAgent')
+    def test_lesson_generation_grounds_in_the_course_notebook(self, agent_cls, find_mock):
+        course = self._course(self.NOTEBOOK)
+        chapter = Chapter.objects.create(course=course, title='第1章', order=1)
+        lesson = Lesson.objects.create(chapter=chapter, title='单元1', order=1)
+        agent_cls.return_value.generate_lesson_content.return_value = {'cells': []}
+        generate_lesson_cells_task.delay(lesson.id)
+        # the source travels course → chapter → lesson
+        self.assertEqual(find_mock.call_args.kwargs['source_notebook'],
+                         self.NOTEBOOK)
+        self.assertIn(course.title, find_mock.call_args[0][0])
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.skills.KnowledgeSkill')
+    def test_kp_extraction_grounds_in_the_course_notebook(self, skill_cls, find_mock):
+        from .tasks import extract_knowledge_points_task
+        course = self._course(self.NOTEBOOK)
+        # a chapter with no text cells → thin → falls back to ClassLib
+        Chapter.objects.create(course=course, title='第1章 空', order=1)
+        skill_cls.return_value.extract.return_value = []
+        extract_knowledge_points_task.delay(course.id)
+        self.assertEqual(find_mock.call_args.kwargs['source_notebook'],
+                         self.NOTEBOOK)

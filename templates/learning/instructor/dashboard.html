@@ -139,17 +139,35 @@
                                     AI 生成章节与课程单元大纲，确认后逐单元生成内容
                                 </small>
                                 <div id="aiDesignOptions" class="mt-2">
-                                    <label class="form-label small mb-1">章节数</label>
-                                    <input type="number" class="form-control form-control-sm"
-                                           name="chapter_count"
-                                           value="{{ user.preferences.default_chapter_count|default:3 }}"
-                                           min="1" max="10">
-                                    <div class="form-check mt-2">
-                                        <input class="form-check-input" type="checkbox"
-                                               name="use_classlib" value="on" id="useClasslibToggle" checked>
-                                        <label class="form-check-label small" for="useClasslibToggle">
-                                            自动检索 ClassLib 教学文档作为素材（内容更贴合现有资料）
-                                        </label>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <label class="form-label small mb-1">章节数</label>
+                                            <input type="number" class="form-control form-control-sm"
+                                                   name="chapter_count"
+                                                   value="{{ user.preferences.default_chapter_count|default:3 }}"
+                                                   min="1" max="10">
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small mb-1">每章单元数</label>
+                                            <select class="form-select form-select-sm" name="lessons_per_chapter">
+                                                <option value="0" {% if not user.preferences.default_lessons_per_chapter %}selected{% endif %}>自动（2-4）</option>
+                                                <option value="2" {% if user.preferences.default_lessons_per_chapter == 2 %}selected{% endif %}>固定 2 个单元/章</option>
+                                                <option value="3" {% if user.preferences.default_lessons_per_chapter == 3 %}selected{% endif %}>固定 3 个单元/章</option>
+                                                <option value="4" {% if user.preferences.default_lessons_per_chapter == 4 %}selected{% endif %}>固定 4 个单元/章</option>
+                                                <option value="5" {% if user.preferences.default_lessons_per_chapter == 5 %}selected{% endif %}>固定 5 个单元/章</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <label class="form-label small mb-1 mt-2">ClassLib 素材来源</label>
+                                    <select class="form-select form-select-sm" name="classlib_source">
+                                        <option value="">自动匹配全部素材</option>
+                                        {% for nb in classlib_notebooks %}
+                                        <option value="{{ nb.filename }}">{{ nb.filename }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    <div class="form-text">
+                                        选定后，大纲与单元内容只从该 notebook 检索素材（来源确定）；
+                                        不选则在全库中自动匹配。
                                     </div>
                                 </div>
                             </div>

@@ -18,6 +18,7 @@ in our code with:
 """
 
 import json
+import logging
 import os
 import re
 from typing import Any, Dict, List, Optional
@@ -25,6 +26,8 @@ from typing import Any, Dict, List, Optional
 from django.conf import settings
 
 from apps.core.notebook_parser import NotebookDoc, parse_notebook
+
+logger = logging.getLogger(__name__)
 
 #: Max chars of tool result content handed back to the model.
 MAX_RESULT_CHARS = 8000
@@ -230,13 +233,20 @@ def get_notebook_section(filename: str, section: str) -> Dict[str, Any]:
 
 
 def find_related_sections(query: str, max_sections: int = 3,
-                          max_chars: int = MAX_RESULT_CHARS) -> str:
+                          max_chars: int = MAX_RESULT_CHARS,
+                          source_notebook: Optional[str] = None) -> str:
     """Scan ClassLib notebooks for sections related to ``query``.
 
     Used to auto-ground AI course generation in existing teaching material:
     returns the combined content of the best-matching sections ('' when
     nothing matches). Matching is a simple title/text overlap — good enough
     for Chinese teaching topics; deterministic and free.
+
+    ``source_notebook`` pins the material source (a course's
+    ``classlib_source``): only that notebook is scanned, which makes the
+    grounding deterministic instead of best-effort across the library. An
+    unresolvable name (deleted/renamed notebook) logs a warning and falls
+    back to the full scan — never an error.
     """
     if not query:
         return ''
@@ -245,10 +255,22 @@ def find_related_sections(query: str, max_sections: int = 3,
     if not os.path.isdir(classlib_dir):
         return ''
 
+    notebooks = None
+    if source_notebook:
+        path = _resolve_notebook(source_notebook)
+        if path is None:
+            logger.warning(
+                'find_related_sections: source_notebook %r not resolvable — '
+                'falling back to a full ClassLib scan', source_notebook)
+        else:
+            display = os.path.relpath(path, classlib_dir).replace(os.sep, '/')
+            notebooks = [(display, path)]
+
     tokens = [t for t in re.split(r'[\s，,、。;；:：/\\|]+', query) if len(t) >= 2]
     candidates = []  # (score, label, content)
 
-    for display, full_path in _iter_classlib_notebooks():
+    for display, full_path in (notebooks if notebooks is not None
+                               else _iter_classlib_notebooks()):
         try:
             doc = parse_notebook(full_path)
         except (OSError, ValueError, json.JSONDecodeError):

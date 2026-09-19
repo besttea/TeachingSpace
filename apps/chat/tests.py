@@ -105,6 +105,36 @@ class NotebookToolsTests(SimpleTestCase):
         self.assertIn('素材', material)
         self.assertIn('Python基础程序设计', material)
 
+    def test_related_sections_restricted_to_one_notebook(self):
+        """A course's pinned notebook is the only material scanned — the
+        source becomes deterministic instead of best-effort (user request
+        2026-09-18: ClassLib 定位要更具体)."""
+        broad = find_related_sections('数据类型', max_sections=8)
+        self.assertIn('第三课', broad)  # auto-match spans the library
+
+        pinned = find_related_sections(
+            '数据类型', max_sections=8,
+            source_notebook='第一课_基本数据结构.ipynb')
+        self.assertIn('Python基础程序设计/第一课_基本数据结构.ipynb ·', pinned)
+        self.assertNotIn('第三课', pinned)
+
+    def test_related_sections_accepts_category_path(self):
+        pinned = find_related_sections(
+            '数据类型',
+            source_notebook='Python基础程序设计/第一课_基本数据结构.ipynb')
+        self.assertIn('Python基础程序设计/第一课_基本数据结构.ipynb ·', pinned)
+
+    def test_unresolvable_source_warns_and_scans_everything(self):
+        """A renamed/deleted notebook must degrade to the old behaviour,
+        never raise (the grounding call sits inside course creation)."""
+        with self.assertLogs('apps.chat.notebook_tools', level='WARNING') as logs:
+            fallback = find_related_sections(
+                '数据类型', max_sections=8, source_notebook='已删除的课.ipynb')
+        self.assertIn('not resolvable', '\n'.join(logs.output))
+        self.assertEqual(
+            fallback,
+            find_related_sections('数据类型', max_sections=8))
+
     def test_execute_tool_unknown(self):
         result = execute_tool('rm_rf', {})
         self.assertIn('error', result)

@@ -5,6 +5,27 @@ All notable changes to the Python Learning Platform will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-09-18
+
+### Fixed (建新课无法生成大纲 — 静默空大纲 + 真实 404)
+- **AI 大纲静默失败**（用户报障「建立新课无法生成大纲，全是404」）：一次请求 10 章导致响应被输出预算截断，JSON 抢救只捞回单个章节对象，`outline.get('chapters')` 得空列表，任务却发布 `done/chapters:0` —— 页面空大纲 + 无限刷新 + 用户重复建课。修复分四层：
+  - 大纲**分批请求**（`outline_batch_size`，默认 3 章/批），单次响应不再触顶；批内不合格（截断/章节缺单元）自动带「上次回答不可用」提示重问（`outline_repair_attempts`）
+  - 批次**回填**：planner 是推理模型，思考会吃掉一部分输出预算，某批只回 6/10 是常态 —— 现在按缺口继续追问直到凑齐（每轮都把「本课程已设计章节」清单交给模型，避免后批重复前批主题；重复章节**先剔除再截断**，因此模型重列整份大纲时新章节不会被切掉），一轮毫无新增即停（有界，不会空转）
+  - `max_lessons` 改为**纯内容预算**：只决定多少单元生成单元格，不再丢章节/单元 —— 原先「要 10 章」会静默变成 8 章（同一类静默缩水）
+  - `_normalize_outline` 容错：包装对象 / 裸数组 / 抢救出的单个章节对象都算数，空大纲**抛错**而不是返回空课程
+  - 任务状态改为**回读数据库真实计数**；0 章一律发布 `error`（含「大纲为空」原因），前端据此提示而不是假装成功
+  - 大纲页新增「重新生成大纲」（无需重建课程）——`POST /learning/api/courses/<id>/ai-design/`（`course_design_retry`），并把刷新风暴限制为最多 3 次
+- **静态 CSS 404**：`templates/base.html` 链接了并不存在的 `static/css/main.css`（static/ 只走 CDN），每次页面加载都产生 404 —— 已删除该链接
+
+### Added
+- **每章单元数可控**（用户反馈：AI 生成课程的设置里只有章没有节）：建课表单 / 大纲页重试 / 个人偏好三处都可选「自动（2-4）」或「固定 2-5 个单元/章」；自动范围由 `min_lessons_per_chapter` / `max_lessons_per_chapter` 旋钮控制，固定值写进大纲提示词并按值校验（不达标的章节丢弃后重问）
+- **ClassLib 素材来源可指定**（用户反馈：ClassLib 定位要更具体、来源要确定）：`Course.classlib_source`（learning 0003）持久化选定的 notebook（`分类/第X课_….ipynb`），建课表单新增素材下拉（默认「自动匹配全部素材」），大纲页显示来源徽标；大纲、单元内容、知识点兜底三处接地调用都按课程来源限定检索。来源失效（改名/删除）→ 记 warning 并回退全库扫描，永不报错
+- **AI 参数设置页结构化**（`course_design`）：从裸 JSON 文本域改为 8 个常用旋钮的结构化表单（每章单元数上下限、每批章节数、重试次数、单元/单元格上限、两档温度）+ 可折叠「高级 JSON」覆盖层（JSON 优先，非法 JSON 拒绝保存）；其余 skill 组维持 JSON 文本域
+- 每章单元数新增个人偏好 `default_lessons_per_chapter`（建课表单预填）
+
+### Note
+- `CourseDesignAgent`（课程详情页「AI 生成本章」的单元规划）仍保留其硬编码 2-4 单元区间——本次大纲管线只走 `CourseSkill`，该 Agent 不在范围内
+
 ## [1.4.0] - 2026-09-17
 
 ### Fixed (notebook polish — Jupyter parity)

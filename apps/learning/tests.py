@@ -681,6 +681,116 @@ class CourseDesignStatusTests(TestCase):
         self.assertEqual(status['chapter_count'], 1)
 
 
+class CourseDesignRetryTests(TestCase):
+    """Re-run outline design for a course that has none (recovery path for
+    the empty-outline failure, user-reported 2026-09-18)."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.instructor = User.objects.create_user(
+            username='retry_teacher', email='rt@example.com',
+            password='StrongPass123!', user_type='instructor')
+        self.course = Course.objects.create(
+            title='RT', description='x', instructor=self.instructor)
+        self.url = reverse('learning:course-design-retry',
+                           args=[self.course.id])
+
+    def _retry(self, user=None, **data):
+        self.client.force_login(user or self.instructor)
+        return self.client.post(self.url, data)
+
+    def test_non_owner_forbidden(self):
+        other = User.objects.create_user(
+            username='other_teacher', email='ot@example.com',
+            password='StrongPass123!', user_type='instructor')
+        self.assertEqual(self._retry(other).status_code, 403)
+
+    def test_student_forbidden(self):
+        student = User.objects.create_user(
+            username='retry_student', email='rs@example.com',
+            password='StrongPass123!', user_type='student')
+        self.assertEqual(self._retry(student).status_code, 403)
+
+    def test_get_not_allowed(self):
+        self.client.force_login(self.instructor)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    def test_course_with_chapters_refused(self, _configured):
+        Chapter.objects.create(course=self.course, title='第1章', order=0)
+        response = self._retry()
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.course.chapters.count(), 1)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=False)
+    def test_unconfigured_ai_refused(self, _configured):
+        response = self._retry()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('AI 服务未配置', response.json()['error'])
+        self.assertEqual(self.course.chapters.count(), 0)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_eager_retry_creates_outline(self, skill_cls, _configured):
+        skill_cls.return_value.run.return_value = {
+            'chapters': [{'title': '第1章 入门', 'description': 'd',
+                          'lessons': [{'title': '1.1 变量'}]}],
+            'lesson_count': 1,
+        }
+        response = self._retry(chapter_count='2')
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertFalse(data['queued'])
+        self.assertEqual(data['status']['status'], 'done')
+        self.assertEqual(data['status']['chapters'], 1)
+        self.assertEqual(self.course.chapters.count(), 1)
+        self.assertEqual(
+            skill_cls.return_value.run.call_args.kwargs['chapter_count'], 2)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_chapter_count_clamped(self, skill_cls, _configured):
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        self._retry(chapter_count='99')
+        self.assertEqual(
+            skill_cls.return_value.run.call_args.kwargs['chapter_count'], 10)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_empty_outline_reports_failure_not_success(self, skill_cls, _configured):
+        """The retry must surface the failure the frontend then shows."""
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        response = self._retry(chapter_count='not-a-number')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['status']['status'], 'error')
+        self.assertEqual(self.course.chapters.count(), 0)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_retry_forwards_lessons_per_chapter(self, skill_cls, _configured):
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        self._retry(chapter_count='3', lessons_per_chapter='4')
+        self.assertEqual(
+            skill_cls.return_value.run.call_args.kwargs['lessons_per_chapter'], 4)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.CourseSkill')
+    def test_retry_lessons_per_chapter_defaults_and_clamps(self, skill_cls, _configured):
+        """The retry form field is optional (0 = auto) and clamped like the
+        create form's."""
+        skill_cls.return_value.run.return_value = {'chapters': []}
+        for data, expected in (({}, 0), ({'lessons_per_chapter': ''}, 0),
+                               ({'lessons_per_chapter': 'abc'}, 0),
+                               ({'lessons_per_chapter': '99'}, 6),
+                               ({'lessons_per_chapter': '-2'}, 0)):
+            with self.subTest(data=data):
+                self._retry(chapter_count='3', **data)
+                self.assertEqual(
+                    skill_cls.return_value.run.call_args.kwargs[
+                        'lessons_per_chapter'], expected)
+
+
 class PublishAllTests(TestCase):
     """D: publish every lesson of a course at once."""
 

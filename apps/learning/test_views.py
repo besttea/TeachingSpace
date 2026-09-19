@@ -411,6 +411,83 @@ class CourseCreateChapterCountTests(TestCase):
         self.assertEqual(
             task_mock.delay.call_args.kwargs['chapter_count'], 10)
 
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.learning.tasks.design_course_outline_task')
+    def test_lessons_per_chapter_passed_to_task(self, task_mock, _cfg):
+        self._create(lessons_per_chapter='4')
+        self.assertEqual(
+            task_mock.delay.call_args.kwargs['lessons_per_chapter'], 4)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.learning.tasks.design_course_outline_task')
+    def test_lessons_per_chapter_defaults_and_clamps(self, task_mock, _cfg):
+        """Absent, blank, junk or out-of-range → 0 (auto) or the 0-6 bounds."""
+        for posted, expected in (({}, 0), ({'lessons_per_chapter': ''}, 0),
+                                 ({'lessons_per_chapter': 'abc'}, 0),
+                                 ({'lessons_per_chapter': '99'}, 6),
+                                 ({'lessons_per_chapter': '-3'}, 0)):
+            with self.subTest(posted=posted):
+                self._create(**posted)
+                self.assertEqual(
+                    task_mock.delay.call_args.kwargs['lessons_per_chapter'],
+                    expected)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.learning.tasks.design_course_outline_task')
+    @mock.patch('apps.chat.notebook_tools.list_notebooks')
+    def test_classlib_source_saved_when_known(self, notebooks, _task, _cfg):
+        notebooks.return_value = {'notebooks': [
+            {'filename': 'Python基础程序设计/第一课_基本数据结构.ipynb'}]}
+        self._create(classlib_source='Python基础程序设计/第一课_基本数据结构.ipynb')
+        self.assertEqual(
+            Course.objects.get(title='新课程').classlib_source,
+            'Python基础程序设计/第一课_基本数据结构.ipynb')
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.learning.tasks.design_course_outline_task')
+    @mock.patch('apps.chat.notebook_tools.list_notebooks')
+    def test_unknown_classlib_source_blanked(self, notebooks, _task, _cfg):
+        """A path that is not in the library must not be persisted — the
+        grounding call would only warn and fall back anyway."""
+        notebooks.return_value = {'notebooks': [
+            {'filename': 'Python基础程序设计/第一课_基本数据结构.ipynb'}]}
+        self._create(classlib_source='../../etc/passwd.ipynb')
+        self.assertEqual(Course.objects.get(title='新课程').classlib_source, '')
+
+    @mock.patch('apps.learning.tasks.design_course_outline_task')
+    @mock.patch('apps.chat.notebook_tools.list_notebooks')
+    def test_classlib_source_kept_without_ai_design(self, notebooks, _task):
+        """The picker is not gated on the AI toggle: a manually built course
+        still uses the pinned notebook when its chapters/lessons are later
+        generated one by one."""
+        notebooks.return_value = {'notebooks': [
+            {'filename': 'Python基础程序设计/第一课_基本数据结构.ipynb'}]}
+        self._create(ai_design='',
+                     classlib_source='Python基础程序设计/第一课_基本数据结构.ipynb')
+        self.assertEqual(
+            Course.objects.get(title='新课程').classlib_source,
+            'Python基础程序设计/第一课_基本数据结构.ipynb')
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.learning.tasks.design_course_outline_task')
+    @mock.patch('apps.chat.notebook_tools.list_notebooks')
+    def test_outline_page_shows_the_material_source(self, notebooks, _task, _cfg):
+        """The instructor must be able to see which material grounded the
+        outline (or that it was auto-matched)."""
+        notebook = 'Python基础程序设计/第一课_基本数据结构.ipynb'
+        notebooks.return_value = {'notebooks': [{'filename': notebook}]}
+
+        self._create(classlib_source=notebook)
+        self._create(classlib_source='')
+        pinned, auto = Course.objects.order_by('id')
+
+        page = self.client.get(reverse('learning:instructor-course-outline',
+                                       args=[pinned.slug]))
+        self.assertContains(page, f'素材来源：{notebook}')
+        page = self.client.get(reverse('learning:instructor-course-outline',
+                                       args=[auto.slug]))
+        self.assertContains(page, '素材来源：自动匹配')
+
     def test_manual_flow_ignores_chapter_count(self):
         response = self._create(ai_design='')
         course = Course.objects.get(title='新课程')

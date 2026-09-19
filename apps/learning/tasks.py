@@ -42,13 +42,16 @@ def kp_extract_status(course_id) -> dict:
 
 
 @shared_task(bind=True, max_retries=_MAX_RETRIES)
-def design_course_outline_task(self, course_id: int, chapter_count: int = 3):
+def design_course_outline_task(self, course_id: int, chapter_count: int = 3,
+                               lessons_per_chapter: int = 0):
     """AI-design a course outline (planner role) and create chapters+lessons.
 
     Runs after the course row exists; the create flow redirects to the
     outline page which polls course_design_status. The instructor picks
-    the chapter count on the create form (1-10). Retried with exponential
-    backoff on transient failures (OPTIMIZATION_PLAN 2.3).
+    the chapter count on the create form (1-10) and, optionally, an exact
+    lessons-per-chapter count (0 = let the skill's auto range decide).
+    Retried with exponential backoff on transient failures
+    (OPTIMIZATION_PLAN 2.3).
     """
     from apps.learning.models import Chapter, Course, Lesson
 
@@ -56,21 +59,29 @@ def design_course_outline_task(self, course_id: int, chapter_count: int = 3):
     if course is None:
         return
 
+    try:
+        lessons_per_chapter = max(0, min(int(lessons_per_chapter or 0), 6))
+    except (TypeError, ValueError):
+        lessons_per_chapter = 0
+
     cache.set(_design_status_key(course_id), {'status': 'running'}, _STATUS_TTL)
     try:
         from apps.ai_agents.skills import CourseSkill
         from apps.chat.notebook_tools import find_related_sections
 
-        source_material = find_related_sections(course.title)
+        # Grounding is pinned to the course's chosen notebook when it has one
+        # (deterministic source), else auto-matched across ClassLib.
+        source_material = find_related_sections(
+            course.title, source_notebook=course.classlib_source or None)
         outline = CourseSkill().run(
             topic=course.title,
             difficulty=course.difficulty_level,
             chapter_count=max(1, min(chapter_count, 10)),
             source_material=source_material,
             with_content=False,
+            lessons_per_chapter=lessons_per_chapter,
         )
 
-        created = 0
         # Atomic so a failed attempt cannot leave partial chapters behind
         # (retries would otherwise duplicate rows).
         from django.db import transaction
@@ -90,12 +101,19 @@ def design_course_outline_task(self, course_id: int, chapter_count: int = 3):
                         status='draft',
                         order=lesson_index,
                     )
-                    created += 1
+
+        # Publish what the DATABASE holds, never what we think we wrote: a
+        # rolled-back write once produced "done" on an empty outline, and the
+        # instructor saw a silent failure (user-reported 2026-09-18).
+        chapters_created = course.chapters.count()
+        lessons_created = Lesson.objects.filter(chapter__course=course).count()
+        if not chapters_created:
+            raise RuntimeError('AI 未能生成可用的章节结构（大纲为空），请重试或将章节数调小')
 
         cache.set(_design_status_key(course_id), {
             'status': 'done',
-            'chapters': len(outline.get('chapters', [])),
-            'lessons': created,
+            'chapters': chapters_created,
+            'lessons': lessons_created,
             'grounded': bool(source_material),
         }, _STATUS_TTL)
     except Exception as e:
@@ -135,7 +153,9 @@ def generate_lesson_cells_task(self, lesson_id: int):
         from apps.chat.notebook_tools import find_related_sections
 
         query = f'{lesson.chapter.course.title} {lesson.title}'
-        source_material = find_related_sections(query)
+        source_material = find_related_sections(
+            query,
+            source_notebook=lesson.chapter.course.classlib_source or None)
         generated = LearningAgent().generate_lesson_content(
             topic=lesson.title,
             difficulty=lesson.chapter.course.difficulty_level,
@@ -236,7 +256,8 @@ def extract_knowledge_points_task(self, course_id: int):
             if len(chapter_text) < 200:
                 # thin or empty lesson content — ground in ClassLib first
                 source_material = find_related_sections(
-                    f'{course.title} {chapter.title}')
+                    f'{course.title} {chapter.title}',
+                    source_notebook=course.classlib_source or None)
 
             try:
                 points = skill.extract(

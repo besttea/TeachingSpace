@@ -36,6 +36,16 @@
                                value="{{ prefs.default_chapter_count|default:3 }}" min="1" max="10">
                     </div>
                     <div class="col-md-4">
+                        <label class="form-label">默认每章单元数（AI 课程大纲）</label>
+                        <select class="form-select" name="default_lessons_per_chapter">
+                            <option value="0" {% if not prefs.default_lessons_per_chapter %}selected{% endif %}>自动（按范围旋钮）</option>
+                            <option value="2" {% if prefs.default_lessons_per_chapter == 2 %}selected{% endif %}>固定 2 个单元/章</option>
+                            <option value="3" {% if prefs.default_lessons_per_chapter == 3 %}selected{% endif %}>固定 3 个单元/章</option>
+                            <option value="4" {% if prefs.default_lessons_per_chapter == 4 %}selected{% endif %}>固定 4 个单元/章</option>
+                            <option value="5" {% if prefs.default_lessons_per_chapter == 5 %}selected{% endif %}>固定 5 个单元/章</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
                         <label class="form-label">默认出题数（AI 考试整卷）</label>
                         <input type="number" class="form-control" name="default_exam_question_count"
                                value="{{ prefs.default_exam_question_count|default:10 }}" min="1" max="30">
@@ -66,6 +76,39 @@
                     网页设置的优先级最高（覆盖 .env 与环境变量）；某组留空则恢复默认值。
                     修改后即时生效于下一次生成。
                 </p>
+
+                <!-- 课程生成（course_design）：结构化常用旋钮 -->
+                <div class="border rounded p-3 mb-3 bg-light bg-opacity-25">
+                    <label class="form-label fw-semibold">
+                        <i class="bi bi-diagram-3"></i> AI 生成课程（<code>course_design</code>）
+                    </label>
+                    <div class="row g-2">
+                        {% for field in course_design_fields %}
+                        <div class="col-md-3">
+                            <label class="form-label small mb-1" for="cd_{{ field.key }}">
+                                {{ field.label }}
+                            </label>
+                            <input type="number" class="form-control form-control-sm"
+                                   id="cd_{{ field.key }}" name="cd_{{ field.key }}"
+                                   value="{{ field.value }}"
+                                   min="{{ field.min }}" max="{{ field.max }}"
+                                   step="{{ field.step }}">
+                            <div class="form-text"><code>{{ field.key }}</code>（{{ field.min }}-{{ field.max }}）</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <details class="mt-2">
+                        <summary class="text-muted small">高级 JSON（覆盖上方结构化参数）</summary>
+                        <textarea class="form-control font-monospace mt-2" rows="4"
+                                  name="skill_course_design"
+                                  placeholder='例如 {"outline_batch_max_tokens": 4000}'>{{ course_design_advanced_json }}</textarea>
+                        <div class="form-text">
+                            留空表示不额外覆盖；其余可调键见
+                            <code>apps/ai_agents/skill_config.py</code> 的 course_design 默认值。
+                        </div>
+                    </details>
+                </div>
+
                 {% for row in skill_rows %}
                 <div class="mb-3">
                     <label class="form-label"><code>{{ row.name }}</code></label>

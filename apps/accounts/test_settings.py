@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.accounts.models import PlatformSetting, User
+from apps.ai_agents.skill_config import DEFAULTS
 from apps.core.settings_db import (
     delete_platform_setting, get_platform_setting, set_platform_setting,
 )
@@ -59,6 +60,7 @@ class SettingsPageRoleTests(TestCase):
         response = self.client.post(reverse('accounts:settings'), {
             'default_difficulty': 'advanced',
             'default_chapter_count': '7',
+            'default_lessons_per_chapter': '3',
             'default_exam_question_count': '15',
             'skill_exam_generation': '{"temperature": 0.6}',
             'skill_course_design': '',  # 留空 → 恢复默认
@@ -68,10 +70,110 @@ class SettingsPageRoleTests(TestCase):
         self.assertEqual(instructor.preferences['default_difficulty'],
                          'advanced')
         self.assertEqual(instructor.preferences['default_chapter_count'], 7)
+        self.assertEqual(instructor.preferences['default_lessons_per_chapter'], 3)
         stored = get_platform_setting('ai_skill_params:exam_generation')
         self.assertEqual(stored, {'temperature': 0.6})
         self.assertEqual(
             get_platform_setting('ai_skill_params:course_design', 'x'), {})
+
+    def test_lessons_per_chapter_preference_defaults_and_clamps(self):
+        """0 = auto (the default); the form's fixed values are capped at 6."""
+        instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(instructor)
+        for posted, expected in (({}, 0), ({'default_lessons_per_chapter': ''}, 0),
+                                 ({'default_lessons_per_chapter': 'abc'}, 0),
+                                 ({'default_lessons_per_chapter': '5'}, 5),
+                                 ({'default_lessons_per_chapter': '99'}, 6),
+                                 ({'default_lessons_per_chapter': '-1'}, 0)):
+            with self.subTest(posted=posted):
+                self.client.post(reverse('accounts:settings'), posted)
+                instructor.refresh_from_db()
+                self.assertEqual(
+                    instructor.preferences['default_lessons_per_chapter'], expected)
+
+    def test_course_design_structured_fields_saved(self):
+        """The structured course_design form replaces the raw-JSON-only card,
+        layering over the effective values so knobs the form omits survive."""
+        instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(instructor)
+        self.client.post(reverse('accounts:settings'), {
+            'cd_outline_temperature': '0.4',
+            'cd_max_lessons_per_chapter': '5',
+            'cd_max_cells_per_lesson': '12',
+        })
+        stored = get_platform_setting('ai_skill_params:course_design')
+        self.assertEqual(stored['outline_temperature'], 0.4)
+        self.assertEqual(stored['max_lessons_per_chapter'], 5)
+        self.assertEqual(stored['max_cells_per_lesson'], 12)
+        # untouched knobs keep their effective (default) values
+        self.assertEqual(stored['min_lessons_per_chapter'], 2)
+        self.assertEqual(stored['outline_batch_max_tokens'], 3000)
+        self.assertEqual(stored['deep_content_temperature'], 0.5)
+
+    def test_course_design_structured_values_clamped(self):
+        instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(instructor)
+        self.client.post(reverse('accounts:settings'), {
+            'cd_max_lessons': '999',
+            'cd_min_lessons_per_chapter': '0',
+            'cd_outline_repair_attempts': '-4',
+        })
+        stored = get_platform_setting('ai_skill_params:course_design')
+        self.assertEqual(stored['max_lessons'], 50)
+        self.assertEqual(stored['min_lessons_per_chapter'], 1)
+        self.assertEqual(stored['outline_repair_attempts'], 0)
+
+    def test_course_design_malformed_field_keeps_effective_value(self):
+        instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(instructor)
+        self.client.post(reverse('accounts:settings'), {
+            'cd_outline_batch_size': 'abc',
+            'cd_max_cells_per_lesson': '7',
+        })
+        stored = get_platform_setting('ai_skill_params:course_design')
+        # a field the page could not parse keeps the DEFAULT, not a blank
+        self.assertEqual(stored['outline_batch_size'],
+                         DEFAULTS['course_design']['outline_batch_size'])
+        self.assertEqual(stored['max_cells_per_lesson'], 7)
+
+    def test_course_design_advanced_json_overrides_structured(self):
+        instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(instructor)
+        self.client.post(reverse('accounts:settings'), {
+            'cd_outline_temperature': '0.2',
+            'skill_course_design': '{"outline_temperature": 0.9,'
+                                   ' "outline_max_tokens": 1500}',
+        })
+        stored = get_platform_setting('ai_skill_params:course_design')
+        self.assertEqual(stored['outline_temperature'], 0.9)
+        self.assertEqual(stored['outline_max_tokens'], 1500)
+
+    def test_course_design_invalid_advanced_json_rejected(self):
+        instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(instructor)
+        set_platform_setting('ai_skill_params:course_design',
+                             {'outline_temperature': 0.7})
+        response = self.client.post(reverse('accounts:settings'), {
+            'cd_outline_temperature': '0.2',
+            'skill_course_design': 'not json{',
+        })
+        self.assertRedirects(response, reverse('accounts:settings'))
+        # the stored value is untouched — the malformed post wrote nothing
+        self.assertEqual(
+            get_platform_setting('ai_skill_params:course_design'),
+            {'outline_temperature': 0.7})
+
+    def test_course_design_card_shows_structured_fields(self):
+        instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(instructor)
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertContains(response, 'name="cd_min_lessons_per_chapter"')
+        self.assertContains(response, 'name="cd_outline_batch_size"')
+        self.assertContains(response, '高级 JSON')
+        # course_design renders exactly one textarea (the advanced JSON
+        # overlay) — the generic per-skill textarea loop skips it
+        self.assertContains(response, 'name="skill_course_design"', count=1)
+        self.assertContains(response, 'name="skill_exam_generation"')
 
     def test_invalid_skill_json_rejected(self):
         instructor = _make_user('teacher', 'instructor')

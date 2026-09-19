@@ -173,10 +173,41 @@ AI_SKILL_PARAMS={"exam_generation": {"temperature": 0.5, "max_questions": 20, "d
 
 现有旋钮组：`exam_generation`（plan/worker 温度与 token、`max_questions`、`validate_code`、
 `dedup_enabled`/`dedup_threshold`）、`exercise_generation`（温度/token、`max_fix_attempts`、
-`validate_code`、去重）、`course_design`（大纲/单元格/深度内容三档温度与 token、`max_lessons`、
+`validate_code`、去重）、`course_design`（大纲/单元格/深度内容三档温度与 token、
+`outline_batch_size` 每批章节数、`outline_repair_attempts` 不合格重问次数、
+`min_lessons_per_chapter`/`max_lessons_per_chapter` 每章单元数自动范围、`max_lessons`、
 `max_cells_per_lesson`）、`knowledge_extraction`（温度/token、`max_points_per_chapter`、
 `chapter_char_cap`、去重）。**考题/习题批量生成的去重**：逐题请求注入「已生成题目」负面示例
 + 生成后 SequenceMatcher 相似度过滤（默认阈值 0.85），两层防线解决"同一道题出五六遍"。
+
+**设置页（/accounts/settings）是第四层，优先级最高**：`ai_skill_params:<name>` PlatformSetting
+写库后覆盖上面三层。其中 `course_design` 渲染为**结构化表单**（上述常用旋钮逐个 number input，
+`apps/accounts/views.py` 的 `_COURSE_DESIGN_STRUCTURED`/`_COURSE_DESIGN_FIELD_META` 定义键与
+范围）+ 可折叠「高级 JSON」覆盖层——保存时以当前生效值打底，结构化字段逐个 clamp 覆盖，
+高级 JSON 最后 `update()` 胜出；该组留空（既无 `cd_*` 也无 JSON）则存 `{}` 回到默认值。
+其余 skill 组仍是 JSON 文本域。
+
+**大纲生成的分批与校验**（2026-09-18 修复静默空大纲）：`CourseSkill._outline` 按
+`outline_batch_size`（默认 3）把「第 N-M 章」拆成多次 planner 请求（单次响应不再被输出预算截断），
+`_normalize_outline` 容错包装对象/裸数组/抢救出的单章对象；批次内章节须满足
+`min_lessons_per_chapter <= 单元数 <= max_lessons_per_chapter`（`lessons_per_chapter=N` 时
+区间退化为 `[N, N]`），不合格批次带「上次回答不可用」提示重问 `outline_repair_attempts` 次。
+**批次回填与跨批一致性**：planner 是推理模型，思考会占掉部分输出预算，某批少回几章是常态——
+`while len(outline) < chapter_count` 按缺口继续追问，每轮把已设计章节标题清单交给模型
+（`_outline_batch(..., designed=[...])`）；批次返回**先剔除重复章节再按 count 截断**，所以模型
+重列整份大纲时新章节不会被切掉；一轮毫无新增即 `break`（有界，不会空转），最终不足只记
+`outline short` warning。`max_lessons` 是**纯内容预算**（只决定多少单元生成单元格），不参与
+章节/单元裁剪——它曾经让「要 10 章」静默变 8 章。
+全部批次结束后仍无章节则抛错。`design_course_outline_task` 只把**数据库真实计数**写入状态，
+0 章发布 `error`（此前发布 `done/chapters:0`，前端因此无限刷新）。
+
+**ClassLib 接地来源**：`find_related_sections(query, source_notebook=None)` 的
+`source_notebook` 传入 `Course.classlib_source`（显示路径，如
+`Python基础程序设计/第一课_基本数据结构.ipynb`；空 = 全库自动匹配）。解析走
+`_resolve_notebook` 白名单（裸文件名唯一匹配 / 分类路径），失败仅记 warning 并回退全扫描，
+绝不抛错。三个调用点都带上它：大纲（`design_course_outline_task`）、单元内容
+（`generate_lesson_cells_task`，经 `lesson.chapter.course`）、知识点兜底
+（`extract_knowledge_points_task`，章节文本 <200 字符时）。
 
 ### 5.3 执行与任务
 
@@ -318,12 +349,16 @@ VideoAgent.generate_video_script()  # AI 生成脚本（围栏正则提取,不�
 ### 6.8 AI 辅助课程设计（教师工作台流程）
 
 ```
-【创建时】教师创建课程（勾选 AI 辅助）
-  → CourseDesignAgent.design_course_outline()    # 章节+单元大纲（JSON）
-      ↑ 可选接地：notebook_tools.find_related_sections(主题)
-        —— 扫描 ClassLib 全部 notebook，按标题/关键词匹配相关小节，注入提示词
-  → 创建 Course + Chapters + Lessons（全部草稿、无单元格）
-  → 大纲确认页（instructor/outline.html）
+【创建时】教师创建课程（勾选 AI 辅助；章节数 / 每章单元数 / 素材来源三参数）
+  → design_course_outline_task（learning/tasks.py，缓存键 course_design_status:<id>）
+      → CourseSkill().run(..., lessons_per_chapter=N)   # 分批 planner 求大纲（JSON）
+          ↑ 接地：notebook_tools.find_related_sections(
+                    主题, source_notebook=course.classlib_source or None)
+            —— 指定来源时只扫该 notebook；空则扫 ClassLib 全库
+            （按标题/关键词匹配相关小节，注入提示词）
+  → 创建 Chapters + Lessons（全部草稿、无单元格）
+  → 大纲确认页（instructor/outline.html）：徽标显示素材来源；空大纲给重试按钮
+      重试端点 POST /learning/api/courses/<id>/ai-design/（course_design_retry）
 
 【日常使用】课程详情页（教师工作区）每个章节都有「AI 生成本章」：
   ├─ 本章无课程单元 → CourseDesignAgent.design_chapter_lessons()
@@ -333,6 +368,9 @@ VideoAgent.generate_video_script()  # AI 生成脚本（围栏正则提取,不�
        → 重建该单元 Cells（先清后建，重复生成幂等）
   单元级另有「AI 生成/重新生成」按钮 + 单元格数徽标
 ```
+
+> `CourseDesignAgent` 只负责「AI 生成本章」的单元规划（其单元数区间硬编码 2-4）；课程级大纲
+> 走 `CourseSkill`，两者的每章单元数控制相互独立。
 
 **两阶段内容生成**（`LearningAgent.generate_lesson_content`，针对推理模型设计）：
 

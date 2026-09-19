@@ -337,6 +337,7 @@ def profile_view(request):
 _PERSONAL_PREF_KEYS = (
     'default_difficulty',        # instructor: beginner/intermediate/advanced
     'default_chapter_count',     # instructor: 1-10
+    'default_lessons_per_chapter',  # instructor: 0 = auto, 2-5 fixed
     'default_exam_question_count',  # instructor: 1-30
     'heartbeat_enabled',         # student: bool (学习时长心跳)
 )
@@ -358,6 +359,32 @@ _SKILL_NAMES = ('exam_generation', 'exercise_generation',
                 'course_design', 'knowledge_extraction',
                 'text_generation', 'code_generation',
                 'image_generation', 'video_generation')
+
+#: course_design 的结构化表单字段（key → (类型, 下限, 上限)）。课程生成是教师
+#: 最常调的一块，裸 JSON 太不友好；其余 skill 组仍用 JSON 文本域。
+#: 高级 JSON（skill_course_design）保留并可覆盖这里的任何键。
+_COURSE_DESIGN_STRUCTURED = {
+    'min_lessons_per_chapter': (int, 1, 4),
+    'max_lessons_per_chapter': (int, 2, 6),
+    'outline_batch_size': (int, 1, 10),
+    'outline_repair_attempts': (int, 0, 3),
+    'max_lessons': (int, 1, 50),
+    'max_cells_per_lesson': (int, 1, 20),
+    'outline_temperature': (float, 0.0, 1.0),
+    'content_temperature': (float, 0.0, 1.0),
+}
+
+#: 结构化字段的渲染元数据（步长 / 单位提示），模板直接读，避免在 HTML 里散落数字
+_COURSE_DESIGN_FIELD_META = {
+    'min_lessons_per_chapter': {'label': '每章单元数下限', 'step': '1'},
+    'max_lessons_per_chapter': {'label': '每章单元数上限', 'step': '1'},
+    'outline_batch_size': {'label': '每批生成章节数', 'step': '1'},
+    'outline_repair_attempts': {'label': '不合格重试次数', 'step': '1'},
+    'max_lessons': {'label': '整套课程单元上限', 'step': '1'},
+    'max_cells_per_lesson': {'label': '每单元单元格上限', 'step': '1'},
+    'outline_temperature': {'label': '大纲温度', 'step': '0.1'},
+    'content_temperature': {'label': '内容温度', 'step': '0.1'},
+}
 
 
 @login_required
@@ -389,6 +416,11 @@ def settings_view(request):
             except (TypeError, ValueError):
                 prefs['default_chapter_count'] = 3
             try:
+                prefs['default_lessons_per_chapter'] = max(
+                    0, min(int(request.POST.get('default_lessons_per_chapter', 0)), 6))
+            except (TypeError, ValueError):
+                prefs['default_lessons_per_chapter'] = 0
+            try:
                 prefs['default_exam_question_count'] = max(
                     1, min(int(request.POST.get('default_exam_question_count', 10)), 30))
             except (TypeError, ValueError):
@@ -402,7 +434,11 @@ def settings_view(request):
         # ---- AI skill parameters (instructor + admin) ----
         if is_instructor:
             import json as _json
+            from apps.ai_agents.skill_config import skill_params
+
             for name in _SKILL_NAMES:
+                if name == 'course_design':
+                    continue  # structured form below
                 raw = (request.POST.get(f'skill_{name}') or '').strip()
                 if not raw:
                     set_platform_setting(f'ai_skill_params:{name}', {},
@@ -417,6 +453,40 @@ def settings_view(request):
                     return redirect('accounts:settings')
                 set_platform_setting(f'ai_skill_params:{name}', parsed,
                                      category='ai', description=f'{name} 参数')
+
+            # ---- course_design: structured fields + advanced JSON overlay ----
+            cd_advanced = (request.POST.get('skill_course_design') or '').strip()
+            cd_posted = any(f'cd_{key}' in request.POST
+                            for key in _COURSE_DESIGN_STRUCTURED)
+            if cd_posted or cd_advanced:
+                # Layer over the current effective values so fields the form
+                # did not send keep whatever they resolve to today.
+                merged = dict(skill_params('course_design'))
+                for key, (cast, lo, hi) in _COURSE_DESIGN_STRUCTURED.items():
+                    raw = request.POST.get(f'cd_{key}')
+                    if raw is None or str(raw).strip() == '':
+                        continue
+                    try:
+                        value = max(lo, min(cast(raw), hi))
+                    except (TypeError, ValueError):
+                        continue  # malformed input: keep the effective value
+                    merged[key] = round(value, 2) if cast is float else value
+                if cd_advanced:
+                    try:
+                        parsed = _json.loads(cd_advanced)
+                        if not isinstance(parsed, dict):
+                            raise ValueError('必须是 JSON 对象')
+                    except (ValueError, _json.JSONDecodeError) as e:
+                        messages.error(
+                            request, f'course_design 高级 JSON 格式错误：{e}')
+                        return redirect('accounts:settings')
+                    merged.update(parsed)  # 高级 JSON 覆盖结构化字段
+                set_platform_setting('ai_skill_params:course_design', merged,
+                                     category='ai', description='course_design 参数')
+            else:
+                # 表单未包含课程生成参数 → 恢复默认值（与 JSON 文本域留空同义）
+                set_platform_setting('ai_skill_params:course_design', {},
+                                     category='ai', description='course_design 参数')
 
         # ---- global knobs (admin only) ----
         if is_admin:
@@ -451,6 +521,8 @@ def settings_view(request):
 
     if is_instructor:
         import json as _json
+        from apps.ai_agents.skill_config import skill_params
+
         context['skill_rows'] = [
             {
                 'name': name,
@@ -459,8 +531,27 @@ def settings_view(request):
                 'defaults': list(SKILL_DEFAULTS.get(name, {}).items()),
             }
             for name in _SKILL_NAMES
+            if name != 'course_design'   # rendered as a structured form below
             for current in [get_platform_setting(f'ai_skill_params:{name}', {})]
         ]
+
+        # 课程生成参数：结构化字段取「当前有效值」（DB > env > 默认），
+        # 高级 JSON 只显示已存入 DB 的覆盖项。
+        cd_current = skill_params('course_design')
+        cd_stored = get_platform_setting('ai_skill_params:course_design', {}) or {}
+        context['course_design_fields'] = [
+            {
+                'key': key,
+                'label': _COURSE_DESIGN_FIELD_META[key]['label'],
+                'step': _COURSE_DESIGN_FIELD_META[key]['step'],
+                'min': lo,
+                'max': hi,
+                'value': cd_current.get(key, lo),
+            }
+            for key, (cast, lo, hi) in _COURSE_DESIGN_STRUCTURED.items()
+        ]
+        context['course_design_advanced_json'] = (
+            _json.dumps(cd_stored, ensure_ascii=False) if cd_stored else '')
     if is_admin:
         context['rate_rows'] = [
             {

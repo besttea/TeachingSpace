@@ -35,6 +35,20 @@ def _error_response(e):
     return JsonResponse({'error': '操作失败，请重试'}, status=400)
 
 
+def _lessons_per_chapter(request):
+    """Lessons-per-chapter choice from the AI-design forms (0 = auto).
+
+    The create form and the outline retry panel both send it; anything
+    unparseable falls back to auto, out-of-range values are clamped to the
+    range the UI offers (0-6).
+    """
+    try:
+        value = int(request.POST.get('lessons_per_chapter', 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(value, 6))
+
+
 class CourseListView(ListView):
     """Display all published courses (content-version cached)"""
     model = Course
@@ -292,6 +306,11 @@ class InstructorDashboardView(LoginRequiredMixin, UserPassesTestMixin, ListView)
             'total_exam_attempts': StudentExam.objects.filter(
                 exam__created_by=user, is_submitted=True).count(),
         }
+
+        # ClassLib material choices for the AI-design form (deterministic
+        # grounding source; empty → auto-match across the library).
+        from apps.chat.notebook_tools import list_notebooks
+        context['classlib_notebooks'] = list_notebooks().get('notebooks', [])
         return context
 
 
@@ -318,12 +337,24 @@ def instructor_course_create(request):
         if difficulty not in dict(Course.DIFFICULTY_CHOICES):
             difficulty = 'beginner'
 
+        # Pinned ClassLib material source (optional): must be a real notebook,
+        # otherwise the course falls back to auto-match.
+        classlib_source = (request.POST.get('classlib_source') or '').strip()
+        if classlib_source:
+            from apps.chat.notebook_tools import list_notebooks
+            known = {nb['filename'] for nb in list_notebooks().get('notebooks', [])}
+            if classlib_source not in known:
+                logger.warning('course create: ignoring unknown classlib_source %r',
+                               classlib_source)
+                classlib_source = ''
+
         course = Course.objects.create(
             title=title,
             description=description or '（暂无描述）',
             difficulty_level=difficulty,
             instructor=request.user,
             is_published=False,  # publish explicitly when ready
+            classlib_source=classlib_source,
         )
 
         # ---- AI-assisted design flow (async task + outline-page polling) ----
@@ -344,8 +375,9 @@ def instructor_course_create(request):
             from celery import current_app
             from .tasks import design_course_outline_task
 
-            design_course_outline_task.delay(course.id,
-                                             chapter_count=chapter_count)
+            design_course_outline_task.delay(
+                course.id, chapter_count=chapter_count,
+                lessons_per_chapter=_lessons_per_chapter(request))
             if current_app.conf.task_always_eager:
                 messages.success(
                     request, 'AI 已生成课程大纲。请在下方为每个单元生成内容。')
@@ -373,6 +405,52 @@ def course_design_status_view(request, pk):
     if status.get('status') == 'done':
         status['chapter_count'] = course.chapters.count()
     return JsonResponse({'success': True, 'status': status})
+
+
+@login_required
+@require_http_methods(["POST"])
+def course_design_retry(request, pk):
+    """Re-run the AI outline design for a course that has none.
+
+    Recovery path for a failed/empty outline — previously the only way out
+    was deleting the course and creating it again (which is how the user
+    ended up with duplicate untitled-6/untitled-7 courses). Courses that
+    already have chapters are refused: re-designing would collide with the
+    (course, order) uniqueness of existing rows.
+    """
+    course = get_object_or_404(Course, pk=pk)
+    if not _can_manage_course(request.user, course):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    if course.chapters.exists():
+        return JsonResponse(
+            {'error': '该课程已有章节，无法重新设计大纲'}, status=400)
+
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured():
+        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+
+    try:
+        chapter_count = int(request.POST.get('chapter_count', 3))
+    except (TypeError, ValueError):
+        chapter_count = 3
+    chapter_count = max(1, min(chapter_count, 10))
+
+    from celery import current_app
+    from .tasks import course_design_status, design_course_outline_task
+
+    design_course_outline_task.delay(course.id, chapter_count=chapter_count,
+                                     lessons_per_chapter=_lessons_per_chapter(request))
+    if current_app.conf.task_always_eager:
+        return JsonResponse({
+            'success': True,
+            'queued': False,
+            'status': course_design_status(course.id),
+        })
+    return JsonResponse({
+        'success': True,
+        'queued': True,
+        'message': '大纲生成任务已提交，前端将轮询进度',
+    })
 
 
 class CourseOutlineView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
@@ -472,7 +550,9 @@ def instructor_chapter_ai_plan(request, pk):
         from apps.chat.notebook_tools import find_related_sections
 
         course = chapter.course
-        source_material = find_related_sections(f'{course.title} {chapter.title}')
+        source_material = find_related_sections(
+            f'{course.title} {chapter.title}',
+            source_notebook=course.classlib_source or None)
         planned = CourseDesignAgent().design_chapter_lessons(
             chapter_title=chapter.title,
             course_topic=course.title,

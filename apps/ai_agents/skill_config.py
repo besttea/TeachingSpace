@@ -46,11 +46,25 @@ DEFAULTS = {
     'course_design': {
         'outline_temperature': 0.2,
         'outline_max_tokens': 800,
+        # Outline generation is batched: N chapters per planner call. A long
+        # outline in one response gets truncated by the model's output budget
+        # and the JSON salvage then yields an unusable shape (empty outline).
+        # 3 (not 5): the planner is a reasoning model, so its thinking spends
+        # part of outline_batch_max_tokens — 5 chapters routinely came back
+        # cut off (live run 2026-09-18: 6 of 10 chapters).
+        'outline_batch_size': 3,
+        'outline_batch_max_tokens': 3000,
+        'outline_repair_attempts': 1,   # re-ask when a batch is unusable
+        # Lessons per chapter for the AUTO mode (the create form can pin an
+        # exact count per course instead).
+        'min_lessons_per_chapter': 2,
+        'max_lessons_per_chapter': 4,
         'content_temperature': 0.3,
         'content_max_tokens': 1200,
         'deep_content_temperature': 0.5,
         'deep_content_max_tokens': 3000,
-        'max_lessons': 30,
+        'max_lessons': 30,   # content budget per run (cell generation only —
+                             # never drops chapters/lessons from the outline)
         'max_cells_per_lesson': 10,
     },
     'knowledge_extraction': {

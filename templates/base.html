@@ -19,8 +19,8 @@
     <!-- Prism.js for syntax highlighting -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 
-    <!-- Custom CSS -->
-    <link rel="stylesheet" href="{% static 'css/main.css' %}">
+    <!-- Custom CSS: page-specific styles live in the inline <style> blocks
+         (static/ is CDN-only by convention — see .gitignore) -->
 
     {% block extra_css %}{% endblock %}
 
