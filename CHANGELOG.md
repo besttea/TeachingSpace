@@ -5,6 +5,17 @@ All notable changes to the Python Learning Platform will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-09-22
+
+### Fixed (网页样式丢失 — 海外 CDN 不可达)
+- 页面全部样式/脚本原依赖 `cdn.jsdelivr.net` 与 `cdnjs.cloudflare.com`，二者在国内网络不可达（本机实测连接超时），整页裸渲染。全部 13 处静态资源切换到国内 CDN `cdn.bootcdn.net`（逐一实测可达；KaTeX/Alpine 采用无 `dist/` 的 cdnjs 目录布局）。CodeMirror 6 的 ESM 源暂无国内可达替代，保留原引用（编辑器已有优雅降级兜底）
+- **单元格拖拽排序不持久**（用户报障：新加的图片 cell 拖到最前面后「过一会自动跑回去」，保存再打开仍回原处）：拖拽 `onEnd` 原来只更新 DOM 外观，持久化依赖手点「Save Cell Order」按钮；而编辑器的每次单元格操作（添加/保存/删除）都会 `location.reload()`，于是任何一次刷新就恢复了服务端旧顺序。现在拖拽结束**立即静默持久化**（失败仍弹错），并同步刷新 `cellsData` 快照（否则拖拽后再插 cell 会用过期顺序算插入位）
+
+### Added (多模型架构 — 设置页模型选择 + 豆包 Seedream 生图)
+- **设置页「模型选择」卡**（用户需求：所有模型都可以在设置里设置大模型的选择）：默认（聊天/兜底）、规划 planner、生成 worker、评分 grader、生图模型五个输入（datalist 建议 + 自由填写）＋ 生图后端下拉。存于 PlatformSetting `ai_models`（DB 覆盖层，优先级最高），留空回退 env/默认、全空复位；保存即时生效（路由每次调用都重读）。API 密钥/提供商仍只读自 .env
+- **豆包 Seedream 文生图后端**（默认生图模型 `doubao-seedream-5-0-pro-260628`，密钥读环境变量 `doubao_pic`）：新模块 `apps/ai_agents/image_backends.py`（纯 stdlib urllib，零新依赖）直连火山方舟 Ark `images/generations` 接口，支持 url/b64_json 两种响应、图片即时落盘 `media/images/ai/`（Ark URL 仅 24h 有效）；缺密钥/请求失败/下载失败**自动回退**原有 Manim 静帧路径，永不 500。图片单元格的 AI 门槛放宽为「文本模型密钥 或 doubao_pic 任一」
+- `image_generation` 新增 `backend`/`model`/`size`/`watermark` 旋钮（走既有分层：设置页 JSON 文本域 > env > 默认；`ai_models['image_backend'/'image']` 优先于旋钮）
+
 ## [1.4.1] - 2026-09-18
 
 ### Fixed (建新课无法生成大纲 — 静默空大纲 + 真实 404)
