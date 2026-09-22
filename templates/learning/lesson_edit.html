@@ -278,7 +278,7 @@
                 <h1 class="mb-2">
                     <i class="bi bi-pencil-square text-primary"></i> Editing: {{ lesson.title }}
                 </h1>
-                <p class="text-muted">Drag cells to reorder | Click to edit</p>
+                <p class="text-muted">Drag cells to reorder (auto-saved) | Click to edit</p>
             </div>
             <div class="d-flex align-items-center gap-2">
                 <span id="lessonGenBadge" class="small text-muted"></span>
@@ -601,7 +601,12 @@ function notebookEditor() {
                 animation: 150,
                 ghostClass: 'sortable-ghost',
                 onEnd: () => {
+                    // Drag-drop must PERSIST immediately: the visual order
+                    // used to live only in the DOM, and any later reload
+                    // (every cell save/add/delete reloads) silently restored
+                    // the server order — cells "jumped back" after dragging.
                     this.updateCellOrders();
+                    this.saveOrder({silent: true});
                 }
             });
 
@@ -652,13 +657,26 @@ function notebookEditor() {
 
         updateCellOrders() {
             const cells = document.querySelectorAll('#cells-container .cell');
+            const byId = new Map(this.cellsData.map(c => [c.id, c]));
+            const reordered = [];
             cells.forEach((cell, index) => {
                 const orderSpan = cell.querySelector('.cell-order');
                 if (orderSpan) {
                     orderSpan.textContent = index;
                 }
                 cell.dataset.order = index;
+                // keep the cellsData snapshot in DOM order too — addCell
+                // computes the insert position from it (insert after the
+                // selected cell), so a stale array would insert wrongly
+                const entry = byId.get(parseInt(cell.dataset.cellId, 10));
+                if (entry) {
+                    entry.order = index;
+                    reordered.push(entry);
+                }
             });
+            if (reordered.length === this.cellsData.length) {
+                this.cellsData = reordered;
+            }
         },
 
         async addCell(cellType) {
@@ -854,7 +872,7 @@ function notebookEditor() {
             }
         },
 
-        async saveOrder() {
+        async saveOrder(options = {}) {
             const cells = document.querySelectorAll('#cells-container .cell');
             const cellOrders = Array.from(cells).map((cell, index) => ({
                 id: parseInt(cell.dataset.cellId),
@@ -877,7 +895,12 @@ function notebookEditor() {
                 const data = await response.json();
 
                 if (data.success) {
-                    alert('Cell order saved successfully!');
+                    // silent = the drag-drop auto-save (no alert on every
+                    // drop); errors are ALWAYS surfaced — a silently lost
+                    // order is worse than a noisy alert.
+                    if (!options.silent) {
+                        alert('Cell order saved successfully!');
+                    }
                 } else {
                     alert('Error: ' + data.error);
                 }
@@ -1051,7 +1074,7 @@ function notebookEditor() {
         if (!description) { alert('请先描述画面内容'); return; }
         const btn = document.getElementById('aiImageBtn' + cellId);
         btn.disabled = true;
-        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 渲染中…（Manim 静帧）';
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 生成中…';
         try {
             const resp = await fetch(`/learning/api/cells/${cellId}/ai-image/`, {
                 method: 'POST',
