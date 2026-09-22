@@ -125,6 +125,60 @@
                 {% endfor %}
             </div>
         </div>
+
+        <!-- 模型选择（教师 + 管理员） -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-cpu"></i> 模型选择</h5>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small">
+                    模型名可自由填写（下拉列表仅为建议）；留空 = 使用当前生效值
+                    （.env / 环境变量 / 默认）。API 密钥只读自 .env（如
+                    <code>doubao_pic</code>），网页不可修改。保存后即时生效。
+                </p>
+                <datalist id="model-suggestions">
+                    {% for m in model_suggestions %}<option value="{{ m }}"></option>{% endfor %}
+                </datalist>
+                <datalist id="image-model-suggestions">
+                    {% for m in image_model_suggestions %}<option value="{{ m }}"></option>{% endfor %}
+                </datalist>
+                <div class="row g-3">
+                    {% for row in model_rows %}
+                    <div class="col-md-6">
+                        <label class="form-label small mb-1" for="{{ row.name }}">
+                            {{ row.label }}
+                        </label>
+                        <input type="text" class="form-control form-control-sm"
+                               id="{{ row.name }}" name="{{ row.name }}"
+                               list="{% if row.name == 'model_image' %}image-model-suggestions{% else %}model-suggestions{% endif %}"
+                               value="{{ row.stored }}" placeholder="{{ row.effective }}">
+                        <div class="form-text">当前生效：<code>{{ row.effective }}</code>；留空则回退生效值</div>
+                    </div>
+                    {% endfor %}
+                    <div class="col-md-6">
+                        <label class="form-label small mb-1" for="model_image_backend">
+                            生图后端
+                        </label>
+                        <select class="form-select form-select-sm"
+                                id="model_image_backend" name="model_image_backend">
+                            <option value="">
+                                自动（跟随默认：{% if model_image_backend_effective == 'doubao_seedream' %}豆包 Seedream{% else %}Manim 静帧{% endif %}）
+                            </option>
+                            <option value="doubao_seedream"
+                                    {% if model_image_backend_stored == 'doubao_seedream' %}selected{% endif %}>
+                                豆包 Seedream（直接文生图）
+                            </option>
+                            <option value="manim"
+                                    {% if model_image_backend_stored == 'manim' %}selected{% endif %}>
+                                Manim 静帧（AI 脚本 + 本地渲染）
+                            </option>
+                        </select>
+                        <div class="form-text">当前生效：{% if model_image_backend_effective == 'doubao_seedream' %}豆包 Seedream{% else %}Manim 静帧{% endif %}；Seedream 失败时自动回退 Manim</div>
+                    </div>
+                </div>
+            </div>
+        </div>
         {% endif %}
 
         <!-- 全局参数（仅管理员） -->

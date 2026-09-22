@@ -156,6 +156,19 @@ celery -A config worker -l info               # Linux
 | `AI_CACHE_ENABLED` | True | 相同 prompt+model 24h 内命中缓存 |
 | `AI_COST_LIMIT_DAILY` | 50.00 | 每日成本上限（USD，0 表示不限）；按 `AI_COST_INPUT/OUTPUT_PER_MTOK`（默认 3/15）估算 |
 | `AI_SKILL_PARAMS` | （空） | **Skill 参数化可调机制**：JSON 对象按 skill 名分组覆盖默认旋钮（见下） |
+| `doubao_pic` | — | **豆包（火山方舟 Ark）生图密钥**——默认文生图后端（注意小写变量名，与 `deepseek_Api` 同惯例） |
+| `DOUBAO_IMAGE_BASE_URL` | https://ark.cn-beijing.volces.com/api/v3 | Ark 生图接口基础地址 |
+| `DOUBAO_IMAGE_MODEL` | doubao-seedream-5-0-pro-260628 | Seedream 模型 id（旋钮/设置页未指定时的兜底） |
+
+**模型路由分层**（低→高，每层逐调用读取，改后即时生效）：
+
+| 解析点 | 优先级（高→低） |
+|--------|----------------|
+| 聊天 / 全局默认 `ai_config.model_name()` | `ai_models['default']`（DB）→ `AI_ACTIVE_MODEL` → `AI_MODEL` → 供应商默认模型 |
+| `HarnessCore.role_model('planner'\|'worker'\|'grader')` | `ai_models[<角色>]`（DB）→ `AI_MODEL_ROLES` → `AI_<ROLE>_MODEL` → `model_name()` |
+| 生图后端 | `ai_models['image_backend']`（DB）→ image_generation 旋钮 `backend`（分层见下；默认 `doubao_seedream`） |
+| 生图模型 | `ai_models['image']`（DB）→ 旋钮 `model`（默认 `doubao-seedream-5-0-pro-260628`） |
+| 供应商 / 密钥 / base_url | 仅 env（**永不进 DB**） |
 
 **切换模型示例**：`.env` 中设 `AI_PROVIDER=deepseek` 并确保环境变量 `deepseek_Api` 存在——聊天助手、全部 Agent、作文评分自动跟随，无需改代码。添加新供应商：在 `config/settings/base.py` 的 `AI_PROVIDERS` 注册表增加条目即可。
 
@@ -186,6 +199,15 @@ AI_SKILL_PARAMS={"exam_generation": {"temperature": 0.5, "max_questions": 20, "d
 范围）+ 可折叠「高级 JSON」覆盖层——保存时以当前生效值打底，结构化字段逐个 clamp 覆盖，
 高级 JSON 最后 `update()` 胜出；该组留空（既无 `cd_*` 也无 JSON）则存 `{}` 回到默认值。
 其余 skill 组仍是 JSON 文本域。
+
+**模型选择卡（ai_models）**：设置页的「模型选择」卡写入 PlatformSetting `ai_models`
+（dict，键 default/planner/worker/grader/image/image_backend），由
+`ai_config.ai_models_override()` 在每次调用时读取（仿 skill_params 的 DB 防御层，DB 故障返回
+`{}` 路由照常）。存储语义是**整存整替、只收非空字段**：表单每次提交全部字段，merge 无意义；
+留空 = 该字段回退 env/默认（`ai_models_override` 过滤空串），全空 = 存 `{}` 复位。设置页
+`set_platform_setting` 写库即删全表缓存（5 分钟 TTL），POST→redirect→GET 同周期即时生效；
+多进程部署各 worker 最多滞后一个 TTL（与既有 skill 参数行为一致）。供应商/密钥/base_url
+永不进 DB——`_clients` 缓存键 `(model, base_url)` 因此无需失效逻辑。
 
 **大纲生成的分批与校验**（2026-09-18 修复静默空大纲）：`CourseSkill._outline` 按
 `outline_batch_size`（默认 3）把「第 N-M 章」拆成多次 planner 请求（单次响应不再被输出预算截断），
@@ -279,6 +301,18 @@ BaseAgent（薄适配层，API 不变 + role 参数）
 - AI 生成的**考题必须草稿发布**；生成/修改的内容以**沙箱验证为准**（`validate_exercise`）。
 - 工具结果内容是不可信数据——只做截断回传，绝不执行。
 - 角色选择：结构/规划用 `planner`，批量内容用 `worker`，评分类用 `grader`——推理模型对长提示不稳定，长内容一律两阶段（见 6.8）。
+
+**文生图双后端**（2026-09-22）：`ImageSkill.run` 依后端分流——`doubao_seedream`
+（默认）：`apps/ai_agents/image_backends.py`（纯 stdlib urllib，零新依赖）直连火山方舟 Ark
+`POST {base}/api/v3/images/generations`（`Authorization: Bearer <doubao_pic>`，响应
+`data[0].url` / `b64_json` 都支持；Ark 的 url **仅 24 小时有效**，必须即时下载落盘到
+`media/images/ai/<ts>_<sha256前16位>.png`）；`manim`：原「AI 脚本 + 本地静帧渲染」路径。
+**回退规则**：缺密钥、HTTP/网络错误、响应异常 → warning 后自动走 Manim 路径，后端自身
+**永不抛异常**（返回 `{'success': False, 'error'}` 契约）。图片单元格端点门槛放宽为
+「文本模型密钥 或 `doubao_pic` 任一」（`_cell_image_ai_guard`），后端/模型由设置页
+`ai_models` 或 image_generation 旋钮 `backend`/`model`/`size`/`watermark` 控制。
+注意：生图是**同步请求**（Seedream 5-30s + 下载，timeout 120s），反向代理的网关超时
+需大于该值；`rate_limit('cell_ai_image')` 20/h 不变（Seedream 按次计费）。
 
 ### 6.3 Notebook 素材解析
 

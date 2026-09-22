@@ -9,7 +9,11 @@ call goes through HarnessCore (role routing + fallback + audit).
 
 import logging
 
+from django.conf import settings
+
+from .. import ai_config
 from ..harness import HarnessCore
+from ..image_backends import generate_seedream_image
 from ..skill_config import skill_params
 from .base import Skill
 
@@ -140,16 +144,36 @@ class CodeSkill(Skill):
 
 
 class ImageSkill(Skill):
-    """Generate a static-diagram Manim script (text-to-image)."""
+    """Text-to-image with two backends (settings-page selectable).
+
+    Default ``doubao_seedream``: direct Doubao Seedream API call (token from
+    the ``doubao_pic`` env var). ``manim``: the AI-script + local still-frame
+    path. Any Seedream failure (missing token, HTTP/network error) falls back
+    to Manim automatically — never raises.
+    """
 
     name = 'image_generation'
-    description = 'AI 文生图：Manim 静帧脚本（渲染由调用方执行）'
+    description = 'AI 文生图：豆包 Seedream 直连 / Manim 静帧（自动回退）'
 
     def __init__(self):
         self.params = skill_params(self.name)
 
     def run(self, description) -> dict:
         params = self.params
+        override = ai_config.ai_models_override()
+        backend = override.get('image_backend') or params['backend']
+        model = override.get('image') or params['model']
+        if backend == 'doubao_seedream':
+            result = generate_seedream_image(
+                prompt=description, model=model, size=params['size'],
+                watermark=params['watermark'],
+                token=getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''),
+                base_url=getattr(settings, 'DOUBAO_IMAGE_BASE_URL', ''))
+            if result.get('success'):
+                return {**result, 'backend': 'doubao_seedream',
+                        'description': description}
+            logger.warning('seedream 生图失败（%s）— 回退 Manim 静帧',
+                           result.get('error'))
         prompt = (
             f'Create a Manim Community script that draws a STATIC diagram '
             f'illustrating: "{description}"\n\n'
@@ -164,6 +188,7 @@ class ImageSkill(Skill):
             f'Return ONLY the Python code, no fences.')
         result = _validated_manim_script(params, prompt)
         result['description'] = description
+        result['backend'] = 'manim'
         return result
 
 

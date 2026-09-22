@@ -488,6 +488,20 @@ def settings_view(request):
                 set_platform_setting('ai_skill_params:course_design', {},
                                      category='ai', description='course_design 参数')
 
+            # ---- 模型选择（教师 + 管理员）：只收非空字段，整存整替 ----
+            # 单表单每次提交全部字段，merge 无意义；留空 = 回退 env/默认，
+            # 全空 = {} 复位。密钥/提供商只读自 .env，网页不可修改。
+            override = {}
+            for key in ('default', 'planner', 'worker', 'grader', 'image'):
+                raw = (request.POST.get(f'model_{key}') or '').strip()
+                if raw:
+                    override[key] = raw
+            backend = (request.POST.get('model_image_backend') or '').strip()
+            if backend in ('doubao_seedream', 'manim'):
+                override['image_backend'] = backend
+            set_platform_setting('ai_models', override, category='ai',
+                                 description='模型路由覆盖（默认/规划/生成/评分/生图/生图后端）')
+
         # ---- global knobs (admin only) ----
         if is_admin:
             for key in _GLOBAL_RATE_DEFAULTS:
@@ -552,6 +566,40 @@ def settings_view(request):
         ]
         context['course_design_advanced_json'] = (
             _json.dumps(cd_stored, ensure_ascii=False) if cd_stored else '')
+
+        # 模型选择卡：value = 已存入 DB 的覆盖值（可为空），placeholder =
+        # 当前生效值。留空 = 回退到生效值（env/默认），与 POST 语义一致。
+        from apps.ai_agents import ai_config
+        from apps.ai_agents.harness import HarnessCore
+
+        stored_models = get_platform_setting('ai_models', {}) or {}
+        if not isinstance(stored_models, dict):
+            stored_models = {}
+        img_params = skill_params('image_generation')
+
+        context['model_rows'] = [
+            {'name': 'model_default', 'label': '默认模型（聊天 / 通用兜底）',
+             'stored': stored_models.get('default', ''),
+             'effective': ai_config.model_name()},
+            {'name': 'model_planner', 'label': '规划模型（大纲 / 题型分布）',
+             'stored': stored_models.get('planner', ''),
+             'effective': HarnessCore.role_model('planner')},
+            {'name': 'model_worker', 'label': '生成模型（单元内容 / 习题 / 考题）',
+             'stored': stored_models.get('worker', ''),
+             'effective': HarnessCore.role_model('worker')},
+            {'name': 'model_grader', 'label': '评分模型（评分 / 校验反馈）',
+             'stored': stored_models.get('grader', ''),
+             'effective': HarnessCore.role_model('grader')},
+            {'name': 'model_image', 'label': '生图模型（仅豆包 Seedream 后端使用）',
+             'stored': stored_models.get('image', ''),
+             'effective': stored_models.get('image') or img_params['model']},
+        ]
+        context['model_image_backend_stored'] = stored_models.get('image_backend', '')
+        context['model_image_backend_effective'] = (
+            stored_models.get('image_backend') or img_params['backend'])
+        context['model_suggestions'] = ai_config.KNOWN_MODELS
+        context['image_model_suggestions'] = (
+            list(ai_config.KNOWN_MODELS) + [img_params['model']])
     if is_admin:
         context['rate_rows'] = [
             {

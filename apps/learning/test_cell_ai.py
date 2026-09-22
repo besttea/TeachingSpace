@@ -52,6 +52,15 @@ class CellAISetup(TestCase):
 class CellSkillTests(TestCase):
     """The four cell skills against a mocked harness."""
 
+    def setUp(self):
+        from django.core.cache import cache
+        from apps.core.settings_db import set_platform_setting
+        cache.clear()
+        # Explicit Manim backend: the image skill now defaults to Doubao
+        # Seedream, and the three manim-path tests below must stay explicit.
+        set_platform_setting('ai_models', {'image_backend': 'manim'},
+                             category='ai')
+
     def _patch(self, return_value):
         patcher = mock.patch(
             'apps.ai_agents.skills.cell_skills.HarnessCore.call',
@@ -153,6 +162,67 @@ class CellSkillTests(TestCase):
         self.assertIn('boom', result['error'])
         mock.patch.stopall()
 
+    # -- Doubao Seedream backend (the new image default) --------------------
+
+    def _store_models(self, value):
+        from apps.core.settings_db import set_platform_setting
+        set_platform_setting('ai_models', value, category='ai')
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedream_image')
+    def test_seedream_success_skips_the_harness(self, generator):
+        generator.return_value = {'success': True, 'path': 'images/ai/x.png',
+                                  'url': '/media/images/ai/x.png',
+                                  'duration_ms': 300}
+        # the harness must not be touched at all on the Seedream path
+        mock.patch(
+            'apps.ai_agents.skills.cell_skills.HarnessCore.call',
+            side_effect=AssertionError('harness called on seedream path')).start()
+        self._store_models({'image_backend': 'doubao_seedream'})
+        from apps.ai_agents.skills import ImageSkill
+        result = ImageSkill().run('螺旋')
+        self.assertEqual(result['backend'], 'doubao_seedream')
+        self.assertEqual(result['url'], '/media/images/ai/x.png')
+        self.assertEqual(result['description'], '螺旋')
+        mock.patch.stopall()
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedream_image')
+    def test_seedream_is_the_default_backend(self, generator):
+        """Pins the requirement: 默认生图模型采用豆包 Seedream."""
+        generator.return_value = {'success': True, 'path': 'images/ai/x.png',
+                                  'url': '/media/images/ai/x.png',
+                                  'duration_ms': 300}
+        self._patch(None)
+        from django.core.cache import cache
+        from apps.accounts.models import PlatformSetting
+        PlatformSetting.objects.all().delete()  # drop the setUp manim row
+        cache.clear()  # ...and the settings cache that still holds it
+        from apps.ai_agents.skills import ImageSkill
+        result = ImageSkill().run('螺旋')
+        self.assertEqual(result['backend'], 'doubao_seedream')
+        generator.assert_called_once()
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedream_image')
+    def test_seedream_failure_falls_back_to_manim(self, generator):
+        generator.return_value = {'success': False, 'error': '网络失败'}
+        self._patch_validator()
+        self._patch('class S(Scene):\n    def construct(self):\n        pass')
+        self._store_models({'image_backend': 'doubao_seedream'})
+        from apps.ai_agents.skills import ImageSkill
+        result = ImageSkill().run('螺旋')
+        self.assertEqual(result['backend'], 'manim')
+        self.assertTrue(result['validated'], result.get('error'))
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedream_image')
+    def test_db_image_model_passed_through(self, generator):
+        generator.return_value = {'success': True, 'path': 'images/ai/x.png',
+                                  'url': '/media/images/ai/x.png',
+                                  'duration_ms': 300}
+        self._store_models({'image_backend': 'doubao_seedream',
+                            'image': 'custom-img'})
+        from apps.ai_agents.skills import ImageSkill
+        ImageSkill().run('螺旋')
+        self.assertEqual(generator.call_args.kwargs['model'], 'custom-img')
+
 
 class CellAIEndpointTests(CellAISetup):
     def test_student_forbidden_on_all(self):
@@ -220,6 +290,51 @@ class CellAIEndpointTests(CellAISetup):
         response = self._post('learning:cell-ai-image', self.image_cell,
                               {'description': '螺旋'})
         self.assertEqual(response.status_code, 500)
+
+    @mock.patch('apps.ai_agents.skills.ImageSkill')
+    @mock.patch('apps.video_generator.manim_engine.render_script')
+    def test_image_endpoint_seedream_branch_skips_render(self, render_mock,
+                                                         skill_cls):
+        skill_cls.return_value.run.return_value = {
+            'backend': 'doubao_seedream', 'success': True,
+            'url': '/media/images/ai/seedream.png', 'duration_ms': 300}
+        response = self._post('learning:cell-ai-image', self.image_cell,
+                              {'description': '螺旋'})
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body['url'], '/media/images/ai/seedream.png')
+        self.assertEqual(body['caption'], '螺旋')
+        self.assertEqual(body['backend'], 'doubao_seedream')
+        render_mock.assert_not_called()
+
+    @mock.patch('apps.ai_agents.skills.ImageSkill')
+    def test_image_endpoint_seedream_failure_500(self, skill_cls):
+        skill_cls.return_value.run.return_value = {
+            'backend': 'doubao_seedream', 'success': False,
+            'error': '豆包生图请求失败（HTTP 500）'}
+        response = self._post('learning:cell-ai-image', self.image_cell,
+                              {'description': '螺旋'})
+        self.assertEqual(response.status_code, 500)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=False)
+    @mock.patch('apps.ai_agents.skills.ImageSkill')
+    def test_image_endpoint_allows_doubao_only_deployment(self, skill_cls,
+                                                          _cfg):
+        skill_cls.return_value.run.return_value = {
+            'backend': 'doubao_seedream', 'success': True,
+            'url': '/media/images/ai/seedream.png', 'duration_ms': 300}
+        with self.settings(DOUBAO_IMAGE_API_KEY='sk-x'):
+            response = self._post('learning:cell-ai-image', self.image_cell,
+                                  {'description': '螺旋'})
+        self.assertEqual(response.status_code, 200)
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=False)
+    def test_image_endpoint_rejected_without_any_key(self, _cfg):
+        with self.settings(DOUBAO_IMAGE_API_KEY=''):
+            response = self._post('learning:cell-ai-image', self.image_cell,
+                                  {'description': '螺旋'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('AI 服务未配置', response.json()['error'])
 
     @mock.patch('apps.learning.tasks.generate_cell_video_task')
     def test_video_endpoint_queues_task(self, task_mock):

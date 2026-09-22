@@ -1420,6 +1420,21 @@ def _cell_ai_guard(request, cell):
     return None
 
 
+def _cell_image_ai_guard(request, cell):
+    """Permission guard + image-specific config gate.
+
+    Image generation can run without a text-model key: a text-model key OR
+    the Doubao token (doubao_pic) satisfies the AI gate.
+    """
+    if not _can_edit_lesson(request.user, cell.lesson):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    from django.conf import settings
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured() and not getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''):
+        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+    return None
+
+
 @login_required
 @require_http_methods(["POST"])
 @rate_limit('cell_ai_text', limit=20, window_seconds=3600)
@@ -1472,9 +1487,10 @@ def cell_ai_code(request, pk):
 @require_http_methods(["POST"])
 @rate_limit('cell_ai_image', limit=20, window_seconds=3600)
 def cell_ai_image(request, pk):
-    """ImageSkill: text-to-image via a Manim still frame (synchronous)."""
+    """ImageSkill: text-to-image via Doubao Seedream (default) or a Manim
+    still frame — the skill falls back automatically (synchronous)."""
     cell = get_object_or_404(Cell, pk=pk)
-    guard = _cell_ai_guard(request, cell)
+    guard = _cell_image_ai_guard(request, cell)
     if guard:
         return guard
     try:
@@ -1486,6 +1502,19 @@ def cell_ai_image(request, pk):
         from apps.ai_agents.skills import ImageSkill
         from apps.ai_agents.skill_config import skill_params
         result = ImageSkill().run(description)
+        if result.get('backend') == 'doubao_seedream':
+            # Both backends failed (Seedream AND its automatic Manim
+            # fallback) — that is the only way to land here unsuccessfully.
+            if not result.get('success'):
+                return JsonResponse(
+                    {'error': result.get('error', 'AI 生图失败，请重试')}, status=500)
+            return JsonResponse({
+                'success': True,
+                'url': result['url'],
+                'caption': description[:200],
+                'duration_ms': result.get('duration_ms'),
+                'backend': 'doubao_seedream',
+            })
         script = result.get('script', '')
         if not script:
             return JsonResponse({

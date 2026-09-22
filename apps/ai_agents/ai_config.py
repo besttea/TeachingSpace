@@ -6,13 +6,38 @@ is Anthropic-API-compatible (DeepSeek exposes an Anthropic-compatible
 endpoint at https://api.deepseek.com/anthropic), so one SDK client serves
 all of them — only key/base_url/model change.
 
+Model routing is layered (highest wins): the web settings page
+(PlatformSetting ``ai_models``, see :func:`ai_models_override`) → env
+(``AI_ACTIVE_MODEL`` / ``AI_MODEL`` / ``AI_*_MODEL``) → provider default.
+API keys and base URLs stay env-only, never DB.
+
 Examples (.env):
     AI_PROVIDER=anthropic                  # default; uses ANTHROPIC_API_KEY
     AI_PROVIDER=deepseek                   # uses the deepseek_Api env var
     AI_MODEL=deepseek-reasoner             # optional model override
+    doubao_pic=sk-...                      # Doubao Seedream image API token
 """
 
+import logging
+
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
+
+#: Model suggestions for the settings-page model card (free text + datalist).
+KNOWN_MODELS = [
+    'claude-sonnet-4-5-20250929',
+    'claude-haiku-4-5-20251001',
+    'deepseek-reasoner',
+    'deepseek-chat',
+    'deepseek-flash',
+]
+
+#: Image-generation backends selectable on the settings page.
+IMAGE_BACKENDS = [
+    ('doubao_seedream', '豆包 Seedream（直接文生图）'),
+    ('manim', 'Manim 静帧（AI 脚本 + 本地渲染）'),
+]
 
 
 def providers() -> dict:
@@ -39,12 +64,35 @@ def base_url() -> str:
     return active_provider().get('base_url', '') or ''
 
 
+def ai_models_override() -> dict:
+    """Web-tunable model routing overrides (PlatformSetting ``ai_models``).
+
+    Keys: default/planner/worker/grader/image/image_backend — plain strings.
+    Empty/missing keys fall through to env/settings defaults. Defensive:
+    any DB failure returns {} so routing never 500s on a settings read.
+    """
+    try:
+        from apps.core.settings_db import get_platform_setting
+        value = get_platform_setting('ai_models', {}) or {}
+        if not isinstance(value, dict):
+            return {}
+        return {str(k): str(v).strip()
+                for k, v in value.items() if str(v).strip()}
+    except Exception as e:  # pragma: no cover — DB may be mid-migrate
+        logger.warning('ai_models DB layer unavailable: %s', e)
+        return {}
+
+
 def model_name() -> str:
     """Model to use.
 
-    Precedence: settings.AI_ACTIVE_MODEL (app-specific, immune to host
-    harness env vars) → settings.AI_MODEL → the active provider's default.
+    Precedence: the settings page's ``ai_models['default']`` override →
+    settings.AI_ACTIVE_MODEL (app-specific, immune to host harness env
+    vars) → settings.AI_MODEL → the active provider's default.
     """
+    db_model = ai_models_override().get('default', '')
+    if db_model:
+        return db_model
     active = getattr(settings, 'AI_ACTIVE_MODEL', '')
     if active:
         return active

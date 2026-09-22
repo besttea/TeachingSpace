@@ -76,6 +76,14 @@ class SkillParamsLayeringTests(SimpleTestCase):
             params = skill_params('not_a_registered_skill')
         self.assertEqual(params, {})
 
+    def test_image_generation_seedream_defaults(self):
+        """默认生图模型 = 豆包 Seedream（用户需求 2026-09-22）."""
+        params = skill_params('image_generation')
+        self.assertEqual(params['backend'], 'doubao_seedream')
+        self.assertEqual(params['model'], 'doubao-seedream-5-0-pro-260628')
+        self.assertEqual(params['size'], '1024x1024')
+        self.assertFalse(params['watermark'])
+
 
 class ExamSkillDedupTests(TestCase):
     def setUp(self):

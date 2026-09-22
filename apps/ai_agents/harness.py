@@ -4,7 +4,9 @@ Modeled on the DeepSeek-harness pattern (the same one Claude Code runs on
 here): one Anthropic-compatible endpoint, multiple MODEL ROLES mapped onto
 it, per-role fallback chains, and one client factory.
 
-Roles (settings.AI_MODEL_ROLES, env AI_*_MODEL):
+Roles (settings.AI_MODEL_ROLES, env AI_*_MODEL, and — highest priority —
+the web settings page's PlatformSetting ``ai_models`` override, see
+ai_config.ai_models_override):
 - ``planner``: reasoning-heavy structure work (course outlines, question
   type distributions) — default deepseek-reasoner when available, else the
   provider default;
@@ -56,18 +58,21 @@ class HarnessCore:
     def role_model(role: str) -> str:
         """Model name for a role (planner/worker/grader).
 
+        Precedence: the settings page's ``ai_models[<role>]`` override →
+        settings.AI_MODEL_ROLES → AI_<ROLE>_MODEL env → ai_config.model_name().
         Unset roles fall back to the active provider model — never hardcode
         a reasoning model as the planner default.
         """
+        override = ai_config.ai_models_override()
         roles = getattr(settings, 'AI_MODEL_ROLES', {}) or {}
         default = ai_config.model_name()
         if role == 'planner':
-            return roles.get('planner') or _first_set(
+            return override.get('planner') or roles.get('planner') or _first_set(
                 getattr(settings, 'AI_PLANNER_MODEL', ''), default)
         if role == 'grader':
-            return roles.get('grader') or _first_set(
+            return override.get('grader') or roles.get('grader') or _first_set(
                 getattr(settings, 'AI_GRADER_MODEL', ''), default)
-        return roles.get('worker') or _first_set(
+        return override.get('worker') or roles.get('worker') or _first_set(
             getattr(settings, 'AI_WORKER_MODEL', ''), default)
 
     @staticmethod

@@ -19,6 +19,59 @@ def _make_user(username, user_type='student', **extra):
         password='StrongPass123!', user_type=user_type, **extra)
 
 
+class SettingsModelCardTests(TestCase):
+    """模型选择卡：存储语义（只收非空字段、整存整替、留空复位）与渲染."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        PlatformSetting.objects.all().delete()
+        self.instructor = _make_user('teacher', 'instructor')
+        self.client.force_login(self.instructor)
+
+    def test_instructor_sees_model_card_student_does_not(self):
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertContains(response, '模型选择')
+        self.assertContains(response, 'name="model_default"')
+        self.assertContains(response, 'name="model_image_backend"')
+        student = _make_user('student')
+        self.client.force_login(student)
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertNotContains(response, 'name="model_default"')
+        self.assertNotContains(response, 'name="model_image_backend"')
+
+    def test_post_stores_only_non_blank_fields(self):
+        self.client.post(reverse('accounts:settings'), {
+            'model_default': 'deepseek-chat',
+            'model_worker': '  ',          # whitespace = blank = not stored
+            'model_image': 'custom-img',
+            'model_image_backend': 'manim',
+        })
+        self.assertEqual(get_platform_setting('ai_models'),
+                         {'default': 'deepseek-chat',
+                          'image': 'custom-img',
+                          'image_backend': 'manim'})
+
+    def test_post_blank_everything_resets(self):
+        set_platform_setting('ai_models', {'worker': 'w-x'}, category='ai')
+        self.client.post(reverse('accounts:settings'), {'heartbeat_enabled': ''})
+        self.assertEqual(get_platform_setting('ai_models'), {})
+
+    def test_post_unknown_backend_not_stored(self):
+        self.client.post(reverse('accounts:settings'), {
+            'model_default': 'x',
+            'model_image_backend': 'hacker',
+        })
+        stored = get_platform_setting('ai_models')
+        self.assertNotIn('image_backend', stored)
+
+    def test_get_shows_stored_value_and_effective_placeholder(self):
+        set_platform_setting('ai_models', {'worker': 'w-x'}, category='ai')
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertContains(response, 'value="w-x"')
+        self.assertContains(response, 'placeholder="w-x"')
+
+
 class SettingsPageRoleTests(TestCase):
     def setUp(self):
         from django.core.cache import cache

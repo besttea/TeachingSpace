@@ -91,6 +91,13 @@ DEFAULTS = {
         'max_tokens': 1500,
         'max_fix_attempts': 2,   # validator-feedback repair loop
         'render_timeout': 120,   # seconds for the Manim still render
+        # Default image backend = Doubao Seedream (direct text-to-image);
+        # 'manim' keeps the AI-script + local still-frame path. The model id
+        # is also selectable on the settings page (ai_models['image'] wins).
+        'backend': 'doubao_seedream',
+        'model': 'doubao-seedream-5-0-pro-260628',
+        'size': '1024x1024',     # Seedream size preset
+        'watermark': False,
     },
     'video_generation': {
         'temperature': 0.4,

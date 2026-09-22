@@ -242,6 +242,15 @@ AI_GRADER_MODEL = config('AI_GRADER_MODEL', default='')
 # Comma-separated fallback chain tried when a role's model fails.
 AI_FALLBACK_MODELS = config('AI_FALLBACK_MODELS', default='')
 
+# Doubao (Volcengine Ark) image generation — the platform's default
+# text-to-image backend. The token comes from the environment variable
+# `doubao_pic` (lowercase, mirroring the deepseek_Api convention).
+DOUBAO_IMAGE_API_KEY = config('doubao_pic', default='')
+DOUBAO_IMAGE_BASE_URL = config('DOUBAO_IMAGE_BASE_URL',
+                               default='https://ark.cn-beijing.volces.com/api/v3')
+DOUBAO_IMAGE_MODEL = config('DOUBAO_IMAGE_MODEL',
+                            default='doubao-seedream-5-0-pro-260628')
+
 # Legacy aliases (kept so existing call sites keep working)
 ANTHROPIC_API_KEY = AI_PROVIDERS['anthropic']['api_key']
 ANTHROPIC_MODEL = AI_PROVIDERS['anthropic']['default_model']
