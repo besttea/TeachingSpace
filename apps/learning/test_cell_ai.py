@@ -56,9 +56,10 @@ class CellSkillTests(TestCase):
         from django.core.cache import cache
         from apps.core.settings_db import set_platform_setting
         cache.clear()
-        # Explicit Manim backend: the image skill now defaults to Doubao
-        # Seedream, and the three manim-path tests below must stay explicit.
-        set_platform_setting('ai_models', {'image_backend': 'manim'},
+        # Explicit Manim backends: the image/video skills now default to the
+        # Doubao APIs, and the manim-path tests below must stay explicit.
+        set_platform_setting('ai_models', {'image_backend': 'manim',
+                                           'video_backend': 'manim'},
                              category='ai')
 
     def _patch(self, return_value):
@@ -223,6 +224,67 @@ class CellSkillTests(TestCase):
         ImageSkill().run('螺旋')
         self.assertEqual(generator.call_args.kwargs['model'], 'custom-img')
 
+    # -- Doubao Seedance backend (the new video default) --------------------
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedance_video')
+    def test_seedance_success_skips_the_harness(self, generator):
+        generator.return_value = {'success': True, 'path': 'videos/ai/x.mp4',
+                                  'url': '/media/videos/ai/x.mp4',
+                                  'duration_ms': 42000, 'task_id': 'cgt-1'}
+        # the harness must not be touched at all on the Seedance path
+        mock.patch(
+            'apps.ai_agents.skills.cell_skills.HarnessCore.call',
+            side_effect=AssertionError('harness called on seedance path')).start()
+        self._store_models({'video_backend': 'doubao_seedance'})
+        from apps.ai_agents.skills import VideoSkill
+        result = VideoSkill().run('梯度下降')
+        self.assertEqual(result['backend'], 'doubao_seedance')
+        self.assertEqual(result['url'], '/media/videos/ai/x.mp4')
+        self.assertEqual(result['topic'], '梯度下降')
+        mock.patch.stopall()
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedance_video')
+    def test_seedance_is_the_default_backend(self, generator):
+        """Pins the requirement: 视频的 AI 采用豆包 doubao-seedance-2-5-260628."""
+        generator.return_value = {'success': True, 'path': 'videos/ai/x.mp4',
+                                  'url': '/media/videos/ai/x.mp4',
+                                  'duration_ms': 42000, 'task_id': 'cgt-1'}
+        self._patch(None)
+        from django.core.cache import cache
+        from apps.accounts.models import PlatformSetting
+        PlatformSetting.objects.all().delete()  # drop the setUp manim row
+        cache.clear()  # ...and the settings cache that still holds it
+        from apps.ai_agents.skills import VideoSkill
+        result = VideoSkill().run('梯度下降')
+        self.assertEqual(result['backend'], 'doubao_seedance')
+        generator.assert_called_once()
+        self.assertEqual(generator.call_args.kwargs['model'],
+                         'doubao-seedance-2-5-260628')
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedance_video')
+    def test_seedance_failure_falls_back_to_manim(self, generator):
+        generator.return_value = {'success': False, 'error': '网络失败'}
+        self._patch_validator()
+        self._patch('class S(Scene):\n    def construct(self):\n        pass')
+        self._store_models({'video_backend': 'doubao_seedance'})
+        from apps.ai_agents.skills import VideoSkill
+        result = VideoSkill().run('梯度下降')
+        self.assertEqual(result['backend'], 'manim')
+        self.assertTrue(result['validated'], result.get('error'))
+
+    @mock.patch('apps.ai_agents.skills.cell_skills.generate_seedance_video')
+    def test_db_video_model_passed_through(self, generator):
+        generator.return_value = {'success': True, 'path': 'videos/ai/x.mp4',
+                                  'url': '/media/videos/ai/x.mp4',
+                                  'duration_ms': 42000, 'task_id': 'cgt-1'}
+        self._store_models({'video_backend': 'doubao_seedance',
+                            'video': 'custom-vid'})
+        from apps.ai_agents.skills import VideoSkill
+        VideoSkill().run('梯度下降')
+        self.assertEqual(generator.call_args.kwargs['model'], 'custom-vid')
+        self.assertEqual(generator.call_args.kwargs['resolution'], '720p')
+        self.assertEqual(generator.call_args.kwargs['duration'], 5)
+
 
 class CellAIEndpointTests(CellAISetup):
     def test_student_forbidden_on_all(self):
@@ -343,6 +405,24 @@ class CellAIEndpointTests(CellAISetup):
         self.assertEqual(response.status_code, 200)
         task_mock.delay.assert_called_once()
 
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=False)
+    @mock.patch('apps.learning.tasks.generate_cell_video_task')
+    def test_video_endpoint_allows_doubao_only_deployment(self, task_mock,
+                                                          _cfg):
+        with self.settings(DOUBAO_VIDEO_API_KEY='sk-x'):
+            response = self._post('learning:cell-ai-video', self.video_cell,
+                                  {'topic': '梯度下降'})
+        self.assertEqual(response.status_code, 200)
+        task_mock.delay.assert_called_once()
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=False)
+    def test_video_endpoint_rejected_without_any_key(self, _cfg):
+        with self.settings(DOUBAO_VIDEO_API_KEY=''):
+            response = self._post('learning:cell-ai-video', self.video_cell,
+                                  {'topic': '梯度下降'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('AI 服务未配置', response.json()['error'])
+
 
 class CellVideoTaskTests(TestCase):
     def setUp(self):
@@ -391,6 +471,41 @@ class CellVideoTaskTests(TestCase):
         self.assertEqual(status['status'], 'error')
         self.cell.refresh_from_db()
         self.assertEqual(self.cell.data['url'], '')
+
+    @mock.patch('apps.video_generator.manim_engine.render_script')
+    @mock.patch('apps.ai_agents.skills.VideoSkill')
+    def test_seedance_result_skips_the_render(self, skill_cls, render_mock):
+        """A successful Seedance result is already a saved file — the task
+        must not touch Manim at all."""
+        skill_cls.return_value.run.return_value = {
+            'backend': 'doubao_seedance', 'success': True,
+            'path': 'videos/ai/x.mp4', 'url': '/media/videos/ai/x.mp4',
+            'duration_ms': 42000, 'task_id': 'cgt-1', 'topic': '梯度下降'}
+        from .tasks import cell_video_status, generate_cell_video_task
+        generate_cell_video_task.delay(self.cell.id, '梯度下降')
+        status = cell_video_status(self.cell.id)
+        render_mock.assert_not_called()
+        self.assertEqual(status['status'], 'done')
+        self.assertEqual(status['source_type'], 'doubao_seedance')
+        self.cell.refresh_from_db()
+        self.assertEqual(self.cell.data['url'], '/media/videos/ai/x.mp4')
+        self.assertEqual(self.cell.data['source_type'], 'doubao_seedance')
+        from .models import Video
+        video = Video.objects.get(cell=self.cell)
+        self.assertEqual(video.source_type, 'doubao_seedance')
+        self.assertEqual(video.video_file.name, 'videos/ai/x.mp4')
+
+    @mock.patch('apps.ai_agents.skills.VideoSkill')
+    def test_seedance_failure_marker_publishes_error(self, skill_cls):
+        """Defensive: VideoSkill falls back internally, so an unsuccessful
+        seedance marker means a broken contract — fail loudly."""
+        skill_cls.return_value.run.return_value = {
+            'backend': 'doubao_seedance', 'success': False, 'error': '网络失败'}
+        from .tasks import cell_video_status, generate_cell_video_task
+        generate_cell_video_task.delay(self.cell.id, 'x')
+        status = cell_video_status(self.cell.id)
+        self.assertEqual(status['status'], 'error')
+        self.assertIn('网络失败', status['error'])
 
     def test_missing_cell_noop(self):
         from .tasks import generate_cell_video_task

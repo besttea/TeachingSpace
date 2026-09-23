@@ -468,6 +468,7 @@
                             <option value="vimeo">Vimeo</option>
                             <option value="uploaded">Direct URL</option>
                             <option value="manim_generated">Manim Generated</option>
+                            <option value="doubao_seedance">Doubao Seedance</option>
                         </select>
                     </div>
                     <div class="form-group">
@@ -1130,7 +1131,9 @@ function notebookEditor() {
     }
 
     async function pollCellVideo(cellId, badge) {
-        for (let i = 0; i < 120; i++) {
+        // 200 × 3s = 10 min: covers the task's own Seedance polling budget
+        // (seedance_timeout, default 300s) plus submit/download overhead.
+        for (let i = 0; i < 200; i++) {
             await new Promise(r => setTimeout(r, 3000));
             try {
                 const resp = await fetch(`/learning/api/cells/${cellId}/video-status/`);
@@ -1142,7 +1145,7 @@ function notebookEditor() {
                     alert('动画生成失败: ' + ((data.status || {}).error || '请重试'));
                     return;
                 }
-                if (status === 'retrying') badge.textContent = '⏳ 渲染中（重试）…';
+                if (status === 'retrying') badge.textContent = '⏳ 生成中（重试）…';
             } catch (e) { /* transient — keep polling */ }
         }
         badge.textContent = '';
@@ -1161,7 +1164,7 @@ function notebookEditor() {
         const captionInput = cellEl.querySelector('input[x-model="cellData.caption"]');
         urlInput.value = status.url || '';
         urlInput.dispatchEvent(new Event('input'));
-        if (typeSelect) { typeSelect.value = 'manim_generated'; typeSelect.dispatchEvent(new Event('input')); }
+        if (typeSelect) { typeSelect.value = status.source_type || 'manim_generated'; typeSelect.dispatchEvent(new Event('input')); }
         if (captionInput) {
             captionInput.value = document.getElementById('aiVideoTopic' + cellId).value;
             captionInput.dispatchEvent(new Event('input'));

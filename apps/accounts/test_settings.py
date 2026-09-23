@@ -34,11 +34,14 @@ class SettingsModelCardTests(TestCase):
         self.assertContains(response, '模型选择')
         self.assertContains(response, 'name="model_default"')
         self.assertContains(response, 'name="model_image_backend"')
+        self.assertContains(response, 'name="model_video"')
+        self.assertContains(response, 'name="model_video_backend"')
         student = _make_user('student')
         self.client.force_login(student)
         response = self.client.get(reverse('accounts:settings'))
         self.assertNotContains(response, 'name="model_default"')
         self.assertNotContains(response, 'name="model_image_backend"')
+        self.assertNotContains(response, 'name="model_video_backend"')
 
     def test_post_stores_only_non_blank_fields(self):
         self.client.post(reverse('accounts:settings'), {
@@ -46,11 +49,15 @@ class SettingsModelCardTests(TestCase):
             'model_worker': '  ',          # whitespace = blank = not stored
             'model_image': 'custom-img',
             'model_image_backend': 'manim',
+            'model_video': 'custom-vid',
+            'model_video_backend': 'doubao_seedance',
         })
         self.assertEqual(get_platform_setting('ai_models'),
                          {'default': 'deepseek-chat',
                           'image': 'custom-img',
-                          'image_backend': 'manim'})
+                          'image_backend': 'manim',
+                          'video': 'custom-vid',
+                          'video_backend': 'doubao_seedance'})
 
     def test_post_blank_everything_resets(self):
         set_platform_setting('ai_models', {'worker': 'w-x'}, category='ai')
@@ -61,15 +68,28 @@ class SettingsModelCardTests(TestCase):
         self.client.post(reverse('accounts:settings'), {
             'model_default': 'x',
             'model_image_backend': 'hacker',
+            'model_video_backend': 'hacker',
         })
         stored = get_platform_setting('ai_models')
         self.assertNotIn('image_backend', stored)
+        self.assertNotIn('video_backend', stored)
 
     def test_get_shows_stored_value_and_effective_placeholder(self):
         set_platform_setting('ai_models', {'worker': 'w-x'}, category='ai')
         response = self.client.get(reverse('accounts:settings'))
         self.assertContains(response, 'value="w-x"')
         self.assertContains(response, 'placeholder="w-x"')
+
+    def test_get_shows_video_backend_options_and_effective(self):
+        """The video select offers both backends and its "自动" label
+        follows the effective backend (default: Doubao Seedance)."""
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertContains(response, 'value="doubao_seedance"')
+        self.assertContains(response, '跟随默认：豆包 Seedance')
+        set_platform_setting('ai_models', {'video_backend': 'manim'},
+                             category='ai')
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertContains(response, '跟随默认：Manim 动画')
 
 
 class SettingsPageRoleTests(TestCase):

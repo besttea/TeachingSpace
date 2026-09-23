@@ -143,6 +143,9 @@
                 <datalist id="image-model-suggestions">
                     {% for m in image_model_suggestions %}<option value="{{ m }}"></option>{% endfor %}
                 </datalist>
+                <datalist id="video-model-suggestions">
+                    {% for m in video_model_suggestions %}<option value="{{ m }}"></option>{% endfor %}
+                </datalist>
                 <div class="row g-3">
                     {% for row in model_rows %}
                     <div class="col-md-6">
@@ -151,7 +154,7 @@
                         </label>
                         <input type="text" class="form-control form-control-sm"
                                id="{{ row.name }}" name="{{ row.name }}"
-                               list="{% if row.name == 'model_image' %}image-model-suggestions{% else %}model-suggestions{% endif %}"
+                               list="{% if row.name == 'model_image' %}image-model-suggestions{% elif row.name == 'model_video' %}video-model-suggestions{% else %}model-suggestions{% endif %}"
                                value="{{ row.stored }}" placeholder="{{ row.effective }}">
                         <div class="form-text">当前生效：<code>{{ row.effective }}</code>；留空则回退生效值</div>
                     </div>
@@ -175,6 +178,29 @@
                             </option>
                         </select>
                         <div class="form-text">当前生效：{% if model_image_backend_effective == 'doubao_seedream' %}豆包 Seedream{% else %}Manim 静帧{% endif %}；Seedream 失败时自动回退 Manim</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small mb-1" for="model_video_backend">
+                            视频后端
+                        </label>
+                        <select class="form-select form-select-sm"
+                                id="model_video_backend" name="model_video_backend">
+                            <option value="">
+                                自动（跟随默认：{% if model_video_backend_effective == 'doubao_seedance' %}豆包 Seedance{% else %}Manim 动画{% endif %}）
+                            </option>
+                            {% for value, label in video_backends %}
+                            <option value="{{ value }}"
+                                    {% if model_video_backend_stored == value %}selected{% endif %}>
+                                {{ label }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text">
+                            当前生效：{% if model_video_backend_effective == 'doubao_seedance' %}豆包 Seedance{% else %}Manim 动画{% endif %}。
+                            两条生成路径：<strong>豆包 Seedance</strong> 直接文生视频；
+                            <strong>Manim</strong> 先用所选「生成模型」写 Manim 脚本、再本地渲染成动画。
+                            Seedance 失败时自动回退 Manim
+                        </div>
                     </div>
                 </div>
             </div>

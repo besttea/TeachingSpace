@@ -212,6 +212,7 @@ class Video(models.Model):
     """Video tutorials and Manim animations"""
     SOURCE_TYPES = [
         ('manim_generated', 'Manim Generated'),
+        ('doubao_seedance', 'Doubao Seedance Generated'),
         ('uploaded', 'Uploaded'),
         ('youtube', 'YouTube'),
         ('vimeo', 'Vimeo'),

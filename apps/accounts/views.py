@@ -492,15 +492,19 @@ def settings_view(request):
             # 单表单每次提交全部字段，merge 无意义；留空 = 回退 env/默认，
             # 全空 = {} 复位。密钥/提供商只读自 .env，网页不可修改。
             override = {}
-            for key in ('default', 'planner', 'worker', 'grader', 'image'):
+            from apps.ai_agents import ai_config
+            for key in ('default', 'planner', 'worker', 'grader', 'image', 'video'):
                 raw = (request.POST.get(f'model_{key}') or '').strip()
                 if raw:
                     override[key] = raw
-            backend = (request.POST.get('model_image_backend') or '').strip()
-            if backend in ('doubao_seedream', 'manim'):
-                override['image_backend'] = backend
+            image_backend = (request.POST.get('model_image_backend') or '').strip()
+            if image_backend in dict(ai_config.IMAGE_BACKENDS):
+                override['image_backend'] = image_backend
+            video_backend = (request.POST.get('model_video_backend') or '').strip()
+            if video_backend in dict(ai_config.VIDEO_BACKENDS):
+                override['video_backend'] = video_backend
             set_platform_setting('ai_models', override, category='ai',
-                                 description='模型路由覆盖（默认/规划/生成/评分/生图/生图后端）')
+                                 description='模型路由覆盖（默认/规划/生成/评分/生图/视频/后端）')
 
         # ---- global knobs (admin only) ----
         if is_admin:
@@ -576,6 +580,7 @@ def settings_view(request):
         if not isinstance(stored_models, dict):
             stored_models = {}
         img_params = skill_params('image_generation')
+        vid_params = skill_params('video_generation')
 
         context['model_rows'] = [
             {'name': 'model_default', 'label': '默认模型（聊天 / 通用兜底）',
@@ -593,13 +598,22 @@ def settings_view(request):
             {'name': 'model_image', 'label': '生图模型（仅豆包 Seedream 后端使用）',
              'stored': stored_models.get('image', ''),
              'effective': stored_models.get('image') or img_params['model']},
+            {'name': 'model_video', 'label': '视频模型（仅豆包 Seedance 后端使用）',
+             'stored': stored_models.get('video', ''),
+             'effective': stored_models.get('video') or vid_params['model']},
         ]
         context['model_image_backend_stored'] = stored_models.get('image_backend', '')
         context['model_image_backend_effective'] = (
             stored_models.get('image_backend') or img_params['backend'])
+        context['model_video_backend_stored'] = stored_models.get('video_backend', '')
+        context['model_video_backend_effective'] = (
+            stored_models.get('video_backend') or vid_params['backend'])
         context['model_suggestions'] = ai_config.KNOWN_MODELS
         context['image_model_suggestions'] = (
             list(ai_config.KNOWN_MODELS) + [img_params['model']])
+        context['video_model_suggestions'] = (
+            list(ai_config.KNOWN_MODELS) + [vid_params['model']])
+        context['video_backends'] = ai_config.VIDEO_BACKENDS
     if is_admin:
         context['rate_rows'] = [
             {

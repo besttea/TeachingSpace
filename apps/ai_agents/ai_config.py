@@ -39,6 +39,14 @@ IMAGE_BACKENDS = [
     ('manim', 'Manim 静帧（AI 脚本 + 本地渲染）'),
 ]
 
+#: Video-generation backends selectable on the settings page: Doubao
+#: produces the video directly; Manim is the two-stage route (the text
+#: model writes a Manim script, then it is rendered locally).
+VIDEO_BACKENDS = [
+    ('doubao_seedance', '豆包 Seedance（直接文生视频）'),
+    ('manim', 'Manim 动画（大模型生成脚本 + 本地渲染）'),
+]
+
 
 def providers() -> dict:
     return getattr(settings, 'AI_PROVIDERS', {}) or {}
@@ -67,9 +75,10 @@ def base_url() -> str:
 def ai_models_override() -> dict:
     """Web-tunable model routing overrides (PlatformSetting ``ai_models``).
 
-    Keys: default/planner/worker/grader/image/image_backend — plain strings.
-    Empty/missing keys fall through to env/settings defaults. Defensive:
-    any DB failure returns {} so routing never 500s on a settings read.
+    Keys: default/planner/worker/grader/image/image_backend and
+    video/video_backend — plain strings. Empty/missing keys fall through to
+    env/settings defaults. Defensive: any DB failure returns {} so routing
+    never 500s on a settings read.
     """
     try:
         from apps.core.settings_db import get_platform_setting

@@ -251,6 +251,15 @@ DOUBAO_IMAGE_BASE_URL = config('DOUBAO_IMAGE_BASE_URL',
 DOUBAO_IMAGE_MODEL = config('DOUBAO_IMAGE_MODEL',
                             default='doubao-seedream-5-0-pro-260628')
 
+# Doubao (Volcengine Ark) video generation — the platform's default
+# text-to-video backend (Seedance, task-based API). Same `doubao_pic`
+# token and the same Ark endpoint as the image backend above.
+DOUBAO_VIDEO_API_KEY = config('doubao_pic', default='')
+DOUBAO_VIDEO_BASE_URL = config('DOUBAO_VIDEO_BASE_URL',
+                               default='https://ark.cn-beijing.volces.com/api/v3')
+DOUBAO_VIDEO_MODEL = config('DOUBAO_VIDEO_MODEL',
+                            default='doubao-seedance-2-5-260628')
+
 # Legacy aliases (kept so existing call sites keep working)
 ANTHROPIC_API_KEY = AI_PROVIDERS['anthropic']['api_key']
 ANTHROPIC_MODEL = AI_PROVIDERS['anthropic']['default_model']

@@ -84,6 +84,19 @@ class SkillParamsLayeringTests(SimpleTestCase):
         self.assertEqual(params['size'], '1024x1024')
         self.assertFalse(params['watermark'])
 
+    def test_video_generation_seedance_defaults(self):
+        """默认生视频模型 = 豆包 Seedance（用户需求 2026-09-23）."""
+        params = skill_params('video_generation')
+        self.assertEqual(params['backend'], 'doubao_seedance')
+        self.assertEqual(params['model'], 'doubao-seedance-2-5-260628')
+        self.assertEqual(params['resolution'], '720p')
+        self.assertEqual(params['ratio'], '16:9')
+        self.assertEqual(params['seedance_duration'], 5)
+        self.assertFalse(params['watermark'])
+        self.assertEqual(params['seedance_timeout'], 300)
+        # the Manim knobs stay available for the fallback path
+        self.assertEqual(params['render_quality'], 'medium')
+
 
 class ExamSkillDedupTests(TestCase):
     def setUp(self):

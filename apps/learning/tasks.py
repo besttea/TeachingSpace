@@ -326,8 +326,9 @@ def cell_video_status(cell_id) -> dict:
 
 @shared_task(bind=True, max_retries=_MAX_RETRIES)
 def generate_cell_video_task(self, cell_id: int, topic: str):
-    """Text-to-animation for a video cell: VideoSkill script -> Manim
-    render (async) -> fill the cell's url + create a Video record."""
+    """Text-to-animation for a video cell: VideoSkill (Doubao Seedance
+    direct, or a Manim script rendered locally) -> fill the cell's url +
+    create a Video record."""
     from apps.learning.models import Cell, Video
 
     cell = Cell.objects.filter(pk=cell_id).first()
@@ -345,6 +346,32 @@ def generate_cell_video_task(self, cell_id: int, topic: str):
             topic,
             difficulty=cell.lesson.chapter.course.difficulty_level,
             duration=params['default_duration'])
+
+        if result.get('backend') == 'doubao_seedance':
+            # Seedance already produced (and saved) the video file itself —
+            # no Manim render involved. VideoSkill falls back to the Manim
+            # path internally, so an unsuccessful result here means the
+            # skill was mocked or its contract changed; fail loudly.
+            if not result.get('success'):
+                raise ValueError(result.get('error', '豆包 Seedance 视频生成失败'))
+            cell.data['url'] = result['url']
+            cell.data['source_type'] = 'doubao_seedance'
+            cell.data['caption'] = topic[:200]
+            cell.save()
+
+            Video.objects.create(
+                lesson=cell.lesson, cell=cell, title=topic[:200],
+                source_type='doubao_seedance', video_file=result['path'],
+                generation_status='completed')
+
+            cache.set(_cell_video_status_key(cell_id), {
+                'status': 'done',
+                'url': result['url'],
+                'duration_ms': result.get('duration_ms'),
+                'source_type': 'doubao_seedance',
+            }, _STATUS_TTL)
+            return
+
         script = result.get('script', '')
         if not script:
             raise ValueError('AI 未能生成有效的 Manim 脚本')
@@ -377,6 +404,7 @@ def generate_cell_video_task(self, cell_id: int, topic: str):
             'status': 'done',
             'url': url,
             'duration_ms': rendered.get('duration_ms'),
+            'source_type': 'manim_generated',
         }, _STATUS_TTL)
     except Exception as e:
         logger.warning('cell video attempt %s failed: %s',

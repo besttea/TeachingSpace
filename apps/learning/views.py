@@ -1435,6 +1435,22 @@ def _cell_image_ai_guard(request, cell):
     return None
 
 
+def _cell_video_ai_guard(request, cell):
+    """Permission guard + video-specific config gate.
+
+    Like images, video generation can run without a text-model key: a
+    text-model key OR the Doubao token (doubao_pic, shared by the Seedream
+    and Seedance backends) satisfies the AI gate.
+    """
+    if not _can_edit_lesson(request.user, cell.lesson):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    from django.conf import settings
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured() and not getattr(settings, 'DOUBAO_VIDEO_API_KEY', ''):
+        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+    return None
+
+
 @login_required
 @require_http_methods(["POST"])
 @rate_limit('cell_ai_text', limit=20, window_seconds=3600)
@@ -1551,9 +1567,10 @@ def cell_ai_image(request, pk):
 @require_http_methods(["POST"])
 @rate_limit('cell_ai_video', limit=20, window_seconds=3600)
 def cell_ai_video(request, pk):
-    """VideoSkill: text-to-animation (async Manim render + polling)."""
+    """VideoSkill: text-to-video — Doubao Seedance direct or a Manim
+    animation, both run by the Celery task (frontend polls the status)."""
     cell = get_object_or_404(Cell, pk=pk)
-    guard = _cell_ai_guard(request, cell)
+    guard = _cell_video_ai_guard(request, cell)
     if guard:
         return guard
     try:

@@ -106,6 +106,16 @@ DEFAULTS = {
         'render_quality': 'medium',   # low|medium|high|production
         'render_timeout': 300,
         'default_duration': 60,       # target seconds (script pacing only)
+        # Default video backend = Doubao Seedance (direct text-to-video);
+        # 'manim' keeps the AI-script + local render path. The model id is
+        # also selectable on the settings page (ai_models['video'] wins).
+        'backend': 'doubao_seedance',
+        'model': 'doubao-seedance-2-5-260628',
+        'resolution': '720p',    # 480p|720p|1080p
+        'ratio': '16:9',
+        'seedance_duration': 5,  # seconds of generated footage (not the Manim pacing above)
+        'watermark': False,
+        'seedance_timeout': 300,  # seconds to wait for the Seedance task
     },
 }
 

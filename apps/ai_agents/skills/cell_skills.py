@@ -1,10 +1,12 @@
 """Cell-level generation skills — the lesson editor's AI toolbar backend.
 
 Four skills, one per cell type (user feedback 2026-09-17): text, code,
-image (Manim still frame) and video (Manim animation). All follow the
-Skill contract: produce content dicts, never persist; knobs live in
-skill_config DEFAULTS (editable on the web settings page); every model
-call goes through HarnessCore (role routing + fallback + audit).
+image (Doubao Seedream or a Manim still frame) and video (Doubao Seedance
+or a Manim animation). All follow the Skill contract: produce content
+dicts, never persist; knobs live in skill_config DEFAULTS (editable on the
+web settings page); every model call goes through HarnessCore (role
+routing + fallback + audit) — except the direct Doubao API backends, which
+are plain HTTP and audit nothing.
 """
 
 import logging
@@ -15,6 +17,7 @@ from .. import ai_config
 from ..harness import HarnessCore
 from ..image_backends import generate_seedream_image
 from ..skill_config import skill_params
+from ..video_backends import generate_seedance_video
 from .base import Skill
 
 logger = logging.getLogger(__name__)
@@ -193,16 +196,38 @@ class ImageSkill(Skill):
 
 
 class VideoSkill(Skill):
-    """Generate a Manim animation script (text-to-animation)."""
+    """Text-to-video with two backends (settings-page selectable).
+
+    Default ``doubao_seedance``: direct Doubao Seedance API call — the
+    task is submitted, polled to completion and the video downloaded (token
+    from the ``doubao_pic`` env var). ``manim``: the AI-script path, whose
+    render stays with the caller. Any Seedance failure (missing token,
+    HTTP/network error, timeout) falls back to Manim automatically.
+    """
 
     name = 'video_generation'
-    description = 'AI 文生动画：Manim 动画脚本（渲染由调用方异步执行）'
+    description = 'AI 文生视频：豆包 Seedance 直连 / Manim 动画脚本（自动回退，渲染由调用方异步执行）'
 
     def __init__(self):
         self.params = skill_params(self.name)
 
     def run(self, topic, difficulty='beginner', duration=60) -> dict:
         params = self.params
+        override = ai_config.ai_models_override()
+        backend = override.get('video_backend') or params['backend']
+        model = override.get('video') or params['model']
+        if backend == 'doubao_seedance':
+            result = generate_seedance_video(
+                prompt=topic, model=model, resolution=params['resolution'],
+                ratio=params['ratio'], duration=params['seedance_duration'],
+                watermark=params['watermark'],
+                timeout=params['seedance_timeout'],
+                token=getattr(settings, 'DOUBAO_VIDEO_API_KEY', ''),
+                base_url=getattr(settings, 'DOUBAO_VIDEO_BASE_URL', ''))
+            if result.get('success'):
+                return {**result, 'backend': 'doubao_seedance', 'topic': topic}
+            logger.warning('seedance 视频生成失败（%s）— 回退 Manim 动画',
+                           result.get('error'))
         prompt = (
             f'Create a Manim Community animation explaining "{topic}" for a '
             f'{difficulty} level student, paced for about {duration} seconds.\n\n'
@@ -216,4 +241,5 @@ class VideoSkill(Skill):
             f'Return ONLY the Python code, no fences.')
         result = _validated_manim_script(params, prompt)
         result['topic'] = topic
+        result['backend'] = 'manim'
         return result
