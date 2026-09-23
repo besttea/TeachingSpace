@@ -156,9 +156,11 @@ celery -A config worker -l info               # Linux
 | `AI_CACHE_ENABLED` | True | 相同 prompt+model 24h 内命中缓存 |
 | `AI_COST_LIMIT_DAILY` | 50.00 | 每日成本上限（USD，0 表示不限）；按 `AI_COST_INPUT/OUTPUT_PER_MTOK`（默认 3/15）估算 |
 | `AI_SKILL_PARAMS` | （空） | **Skill 参数化可调机制**：JSON 对象按 skill 名分组覆盖默认旋钮（见下） |
-| `doubao_pic` | — | **豆包（火山方舟 Ark）生图密钥**——默认文生图后端（注意小写变量名，与 `deepseek_Api` 同惯例） |
+| `doubao_pic` | — | **豆包（火山方舟 Ark）生图 + 生视频密钥**——默认文生图/文生视频后端共用（注意小写变量名，与 `deepseek_Api` 同惯例） |
 | `DOUBAO_IMAGE_BASE_URL` | https://ark.cn-beijing.volces.com/api/v3 | Ark 生图接口基础地址 |
 | `DOUBAO_IMAGE_MODEL` | doubao-seedream-5-0-pro-260628 | Seedream 模型 id（旋钮/设置页未指定时的兜底） |
+| `DOUBAO_VIDEO_BASE_URL` | https://ark.cn-beijing.volces.com/api/v3 | Ark 生视频接口基础地址 |
+| `DOUBAO_VIDEO_MODEL` | doubao-seedance-2-5-260628 | Seedance 模型 id（旋钮/设置页未指定时的兜底） |
 
 **模型路由分层**（低→高，每层逐调用读取，改后即时生效）：
 
@@ -168,6 +170,8 @@ celery -A config worker -l info               # Linux
 | `HarnessCore.role_model('planner'\|'worker'\|'grader')` | `ai_models[<角色>]`（DB）→ `AI_MODEL_ROLES` → `AI_<ROLE>_MODEL` → `model_name()` |
 | 生图后端 | `ai_models['image_backend']`（DB）→ image_generation 旋钮 `backend`（分层见下；默认 `doubao_seedream`） |
 | 生图模型 | `ai_models['image']`（DB）→ 旋钮 `model`（默认 `doubao-seedream-5-0-pro-260628`） |
+| 生视频后端 | `ai_models['video_backend']`（DB）→ video_generation 旋钮 `backend`（默认 `doubao_seedance`） |
+| 生视频模型 | `ai_models['video']`（DB）→ 旋钮 `model`（默认 `doubao-seedance-2-5-260628`） |
 | 供应商 / 密钥 / base_url | 仅 env（**永不进 DB**） |
 
 **切换模型示例**：`.env` 中设 `AI_PROVIDER=deepseek` 并确保环境变量 `deepseek_Api` 存在——聊天助手、全部 Agent、作文评分自动跟随，无需改代码。添加新供应商：在 `config/settings/base.py` 的 `AI_PROVIDERS` 注册表增加条目即可。
@@ -190,8 +194,12 @@ AI_SKILL_PARAMS={"exam_generation": {"temperature": 0.5, "max_questions": 20, "d
 `outline_batch_size` 每批章节数、`outline_repair_attempts` 不合格重问次数、
 `min_lessons_per_chapter`/`max_lessons_per_chapter` 每章单元数自动范围、`max_lessons`、
 `max_cells_per_lesson`）、`knowledge_extraction`（温度/token、`max_points_per_chapter`、
-`chapter_char_cap`、去重）。**考题/习题批量生成的去重**：逐题请求注入「已生成题目」负面示例
-+ 生成后 SequenceMatcher 相似度过滤（默认阈值 0.85），两层防线解决"同一道题出五六遍"。
+`chapter_char_cap`、去重）、`image_generation`（温度/token/`max_fix_attempts`/`render_timeout`
++ `backend`/`model`/`size`/`watermark`）、`video_generation`（温度/token/`max_fix_attempts`/
+`render_quality`/`render_timeout`/`default_duration` + `backend`/`model`/`resolution`/`ratio`/
+`seedance_duration`/`watermark`/`seedance_timeout`）。**考题/习题批量生成的去重**：逐题请求注入
+「已生成题目」负面示例 + 生成后 SequenceMatcher 相似度过滤（默认阈值 0.85），两层防线解决
+"同一道题出五六遍"。
 
 **设置页（/accounts/settings）是第四层，优先级最高**：`ai_skill_params:<name>` PlatformSetting
 写库后覆盖上面三层。其中 `course_design` 渲染为**结构化表单**（上述常用旋钮逐个 number input，
@@ -313,6 +321,30 @@ BaseAgent（薄适配层，API 不变 + role 参数）
 `ai_models` 或 image_generation 旋钮 `backend`/`model`/`size`/`watermark` 控制。
 注意：生图是**同步请求**（Seedream 5-30s + 下载，timeout 120s），反向代理的网关超时
 需大于该值；`rate_limit('cell_ai_image')` 20/h 不变（Seedream 按次计费）。
+
+**文生视频双后端**（2026-09-23）：`VideoSkill.run` 依后端分流，默认 `doubao_seedance`
+——`apps/ai_agents/video_backends.py`（同样纯 stdlib urllib）直连 Ark 的**任务式**接口：
+
+1. `POST {base}/api/v3/contents/generations/tasks`（`Authorization: Bearer <doubao_pic>`，
+   body `{"model", "content": [{"type": "text", "text": 提示词}], "resolution", "ratio",
+   "duration", "watermark"}`）→ `{"id": "cgt-…"}`；
+2. 轮询 `GET …/tasks/{id}`（间隔 5s）：`queued`/`running` 继续，`succeeded` 取
+   `content.video_url`，`failed`/`cancelled` 取 `error.message` 报错；
+3. 成功即下载落盘 `media/videos/ai/<ts>_<sha256前16位>.mp4`（`.mov` 保留扩展名）——Ark 的
+   url **仅 24 小时有效**，且 Seedance 2.5 限 100 次下载，必须即时转存。
+
+`manim` 后端保留原「AI 脚本 + 本地渲染」。**回退规则**：缺密钥、HTTP/网络错误、响应异常、
+轮询超时 → warning 后自动回退 Manim，后端永不抛异常。轮询预算 `seedance_timeout`（默认
+300s）同时以**墙上时钟与轮询次数**双重设限（时钟被冻结也不会空转）。
+
+**与生图的关键差异**：视频生成本来就是异步的——`cell_ai_video` 只把任务排进 Celery
+（`generate_cell_video_task`），Seedance 分支在该任务内完成「提交→轮询→下载→写 cell +
+建 `Video(source_type='doubao_seedance')` + 缓存状态」，前端沿用既有 `video-status` 轮询，
+**零前端改动**；开发环境（eager）下请求会阻塞到生成结束（与 Manim 渲染同量级）。视频单元格
+端点门槛放宽为「文本模型密钥 或 `doubao_pic` 任一」（`_cell_video_ai_guard`）；后端/模型由
+设置页 `ai_models` 或 video_generation 旋钮 `backend`/`model`/`resolution`/`ratio`/
+`seedance_duration`/`watermark`/`seedance_timeout` 控制。学生页沿用 HTML5 `<video>` 播放器
+（`source_type` 非 youtube/vimeo 即走直链分支），无需改动。
 
 ### 6.3 Notebook 素材解析
 

@@ -461,7 +461,7 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
 
 ### AI Agents App (✅ Implemented)
 - `AIGenerationHistory`: Audit log of all AI generations (agent, prompt, response, tokens, cost, duration) — admin-registered read-only view
-- Model routing: env base (`AI_PROVIDERS` providers, `AI_MODEL_ROLES`/`AI_*_MODEL` harness roles, `AI_FALLBACK_MODELS` fallback chains) + a **web settings-page DB override** (`ai_models` PlatformSetting, read per call by `ai_config.ai_models_override()` — highest priority; blank fields fall through). API keys/base_urls stay env-only.
+- Model routing: env base (`AI_PROVIDERS` providers, `AI_MODEL_ROLES`/`AI_*_MODEL` harness roles, `AI_FALLBACK_MODELS` fallback chains) + a **web settings-page DB override** (`ai_models` PlatformSetting — keys `default`/`planner`/`worker`/`grader`/`image`/`image_backend`/`video`/`video_backend`, read per call by `ai_config.ai_models_override()` — highest priority; blank fields fall through). API keys/base_urls stay env-only.
 - Prompts are module constants in each agent/skill (e.g. `_EXERCISE_CONTRACT` in training_agent.py) — a `PromptTemplate` DB model was considered and deliberately NOT implemented (code-reviewable prompts beat DB-managed ones at this scale)
 - Generation tracking requests (`AIGenerationRequest`) / `ContentValidation` / `ManimScript` / `VideoRenderJob` models are NOT implemented — the harness audit log + sandbox validation cover the same needs (see OPTIMIZATION_PLAN T19)
 
@@ -484,7 +484,7 @@ Create a `.env` file based on `.env.example`:
   - `AI_TEMPERATURE`: Generation temperature 0-1 (default: 0.7)
   - `AI_CACHE_ENABLED`: Enable response caching (True/False)
   - `AI_COST_LIMIT_DAILY`: Daily cost limit in USD (optional, enforced in `BaseAgent`/chat)
-  - `doubao_pic`: Doubao (Volcengine Ark) image API token — the default text-to-image backend `doubao-seedream-5-0-pro-260628` (also `DOUBAO_IMAGE_BASE_URL`/`DOUBAO_IMAGE_MODEL` overrides); Seedream failures auto-fall back to the Manim still-frame path
+  - `doubao_pic`: Doubao (Volcengine Ark) token — shared by the default text-to-image backend `doubao-seedream-5-0-pro-260628` and the default text-to-video backend `doubao-seedance-2-5-260628` (also `DOUBAO_IMAGE_*`/`DOUBAO_VIDEO_*` base-url/model overrides); Seedream/Seedance failures auto-fall back to the Manim still-frame / animation path
   - Switching example: set `AI_PROVIDER=deepseek` + `deepseek_Api=sk-...` in `.env` — all agents, the chat assistant, and essay grading follow automatically
 - **Video Generation Configuration**:
   - `MANIM_QUALITY`: Default render quality (low/medium/high/production)

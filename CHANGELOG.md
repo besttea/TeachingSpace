@@ -5,6 +5,13 @@ All notable changes to the Python Learning Platform will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.3] - 2026-09-23
+
+### Added (视频 AI 接入豆包 Seedance)
+- **豆包 Seedance 文生视频后端**（用户需求：视频的 AI 采用豆包 `doubao-seedance-2-5-260628`，token 读环境变量 `doubao_pic`）：新模块 `apps/ai_agents/video_backends.py`（纯 stdlib urllib，零新依赖）直连火山方舟 Ark 的**任务式**接口——`POST contents/generations/tasks` 提交、`GET …/tasks/{id}` 轮询（5s 间隔）至终态、成功后**即时下载**落盘 `media/videos/ai/`（Ark url 仅 24h 有效且 Seedance 2.5 限 100 次下载）。轮询预算 `seedance_timeout`（默认 300s）以墙上时钟 + 轮询次数双重设限；缺密钥/HTTP/网络/超时/失败态一律 warning 后**自动回退**原 Manim 动画路径，后端永不抛异常
+- **视频分支落在 Celery 任务内**（`generate_cell_video_task`）：种子结果自带已落盘文件，任务直接写 cell（`source_type='doubao_seedance'`）+ 建 `Video` 记录 + 缓存 done 状态，**前端轮询零改动**；`Video.SOURCE_TYPES` 与 `VideoCellHandler.VALID_SOURCES` 同步新增该来源（learning 0004 迁移）；编辑器 source_type 下拉与生成回填、学生页 HTML5 播放器均已适配
+- **设置页「模型选择」卡新增视频模型 / 视频后端**：可选「豆包 Seedance（直接文生视频，默认）」或「Manim 动画（AI 脚本 + 本地渲染）」，存于 `ai_models['video']`/`['video_backend']`；`video_generation` skill 新增 `backend`/`model`/`resolution`/`ratio`/`seedance_duration`/`watermark`/`seedance_timeout` 旋钮（走既有四层分层）。视频单元格 AI 门槛放宽为「文本模型密钥 或 `doubao_pic` 任一」
+
 ## [1.4.2] - 2026-09-22
 
 ### Fixed (网页样式丢失 — 海外 CDN 不可达)
