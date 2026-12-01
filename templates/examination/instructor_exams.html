@@ -16,7 +16,55 @@
         </div>
     </div>
 
+    <!-- T48：筛选 / 排序 / 按课程分组 -->
+    <form method="get" class="row g-2 mb-3 align-items-center">
+        <div class="col-md-3">
+            <select name="course" class="form-select form-select-sm">
+                <option value="">全部课程</option>
+                {% for c in filter_courses %}
+                <option value="{{ c.id }}" {% if filter_course == c.id|stringformat:"s" %}selected{% endif %}>{{ c.title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select name="status" class="form-select form-select-sm">
+                <option value="">全部状态</option>
+                <option value="draft" {% if filter_status == 'draft' %}selected{% endif %}>草稿</option>
+                <option value="published" {% if filter_status == 'published' %}selected{% endif %}>已发布</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select name="sort" class="form-select form-select-sm">
+                <option value="newest" {% if filter_sort == 'newest' %}selected{% endif %}>最新创建</option>
+                <option value="oldest" {% if filter_sort == 'oldest' %}selected{% endif %}>最早创建</option>
+                <option value="questions" {% if filter_sort == 'questions' %}selected{% endif %}>题量最多</option>
+                <option value="attempts" {% if filter_sort == 'attempts' %}selected{% endif %}>参加最多</option>
+            </select>
+        </div>
+        <div class="col-md-2 form-check">
+            <input type="checkbox" class="form-check-input" name="group" value="1"
+                   id="groupCheck" {% if group_by_course %}checked{% endif %}>
+            <label class="form-check-label small" for="groupCheck">按课程分组</label>
+        </div>
+        <div class="col-md-1">
+            <button type="submit" class="btn btn-sm btn-outline-primary w-100">筛选</button>
+        </div>
+        {% if filter_course or filter_status or group_by_course %}
+        <div class="col-md-2">
+            <a href="{% url 'examination:exam-manage' %}" class="btn btn-sm btn-link">清除筛选</a>
+        </div>
+        {% endif %}
+    </form>
+
     {% for exam in exams %}
+    {% ifchanged exam.course_id %}
+    {% if group_by_course %}
+    <h5 class="mt-3 mb-2 text-muted">
+        <i class="bi bi-folder2-open"></i>
+        {% if exam.course %}{{ exam.course.title }}{% else %}未关联课程{% endif %}
+    </h5>
+    {% endif %}
+    {% endifchanged %}
     <div class="card mb-4">
         <div class="card-header bg-light d-flex justify-content-between align-items-center">
             <div>

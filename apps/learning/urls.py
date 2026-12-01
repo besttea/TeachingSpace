@@ -15,6 +15,7 @@ urlpatterns = [
 
     # Instructor console
     path('instructor/', views.InstructorDashboardView.as_view(), name='instructor-dashboard'),
+    path('instructor/search/', views.instructor_search, name='instructor-search'),
     path('instructor/course/create/', views.instructor_course_create, name='instructor-course-create'),
     path('instructor/course/<slug:slug>/', views.CourseDetailView.as_view(), name='instructor-course-manage'),
     path('instructor/course/<slug:slug>/chapter/create/', views.instructor_chapter_create, name='instructor-chapter-create'),

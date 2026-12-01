@@ -2,6 +2,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib import messages
+from django.urls import reverse
 from django.views.generic import ListView, DetailView
 from django.http import Http404, HttpResponse, JsonResponse
 from django.views.decorators.http import require_http_methods
@@ -300,6 +301,59 @@ class LessonEditView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
 # ---------------------------------------------------------------------------
 # Instructor console (course / chapter / lesson management + student roster)
 # ---------------------------------------------------------------------------
+
+
+@login_required
+def instructor_search(request):
+    """Aggregated workspace search (plan v3 3.2): the instructor's own
+    courses / chapters / lessons / exercises / exams / knowledge points by
+    title. Scoped to the requesting instructor only — never leaks other
+    instructors' content."""
+    user = request.user
+    if not (user.is_staff or user.user_type == 'instructor'):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    q = (request.GET.get('q') or '').strip()[:100]
+    if not q:
+        return JsonResponse({'query': '', 'groups': []})
+
+    from apps.training.models import Exercise
+    from apps.examination.models import Exam
+
+    groups = []
+
+    def add(name, queryset, label_fn, url_fn, limit=5):
+        rows = list(queryset[:limit])
+        if rows:
+            groups.append({'name': name, 'items': [
+                {'label': label_fn(row), 'url': url_fn(row)} for row in rows]})
+
+    add('课程', Course.objects.filter(instructor=user, title__icontains=q),
+        lambda c: c.title,
+        lambda c: reverse('learning:instructor-course-manage', args=[c.slug]))
+    add('章节', Chapter.objects.filter(
+        course__instructor=user, title__icontains=q).select_related('course'),
+        lambda ch: f'{ch.course.title} / {ch.title}',
+        lambda ch: reverse('learning:instructor-course-manage',
+                           args=[ch.course.slug]))
+    add('课程单元', Lesson.objects.filter(
+        chapter__course__instructor=user, title__icontains=q
+    ).select_related('chapter__course'),
+        lambda lesson: f'{lesson.chapter.course.title} / {lesson.title}',
+        lambda lesson: reverse('learning:lesson-edit', args=[lesson.id]))
+    add('练习', Exercise.objects.filter(created_by=user, title__icontains=q),
+        lambda e: e.title,
+        lambda e: reverse('training:exercise-detail', args=[e.slug]))
+    add('考试', Exam.objects.filter(created_by=user, title__icontains=q),
+        lambda x: x.title,
+        lambda x: reverse('examination:exam-review', args=[x.id]))
+    add('知识点', KnowledgePoint.objects.filter(
+        course__instructor=user, title__icontains=q).select_related('course'),
+        lambda kp: f'{kp.course.title} / {kp.title}',
+        lambda kp: reverse('learning:instructor-course-manage',
+                           args=[kp.course.slug]))
+
+    return JsonResponse({'query': q, 'groups': groups})
 
 
 class InstructorDashboardView(LoginRequiredMixin, UserPassesTestMixin, ListView):

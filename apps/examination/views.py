@@ -7,7 +7,7 @@ from django.http import HttpResponse, JsonResponse, Http404, FileResponse
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
 from django.db import transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q
 from django.conf import settings
 from django.core.files.base import ContentFile
 import json
@@ -438,6 +438,13 @@ class InstructorExamListView(LoginRequiredMixin, TemplateView):
             from django.core.exceptions import PermissionDenied
             raise PermissionDenied
 
+        # T48: filter / sort / group controls (?course= &status= &sort= &group=)
+        params = self.request.GET
+        filter_course = (params.get('course') or '').strip()
+        filter_status = (params.get('status') or '').strip()
+        filter_sort = (params.get('sort') or '').strip()
+        group_by_course = params.get('group') == '1'
+
         exams = Exam.objects.filter(created_by=user).annotate(
             question_count=Count('questions'),
             attempt_count=Count('student_attempts'),
@@ -445,8 +452,34 @@ class InstructorExamListView(LoginRequiredMixin, TemplateView):
             Prefetch('questions', queryset=Question.objects.order_by('order').prefetch_related(
                 'multiplechoicequestion', 'codequestion',
                 'essayquestion', 'truefalsequestion', 'knowledge_points'))
-        ).order_by('-created_at')
+        )
+
+        if filter_course:
+            exams = exams.filter(course_id=filter_course)
+        if filter_status in ('draft', 'published'):
+            exams = exams.filter(is_published=(filter_status == 'published'))
+
+        sort_map = {
+            'newest': '-created_at',
+            'oldest': 'created_at',
+            'questions': '-question_count',
+            'attempts': '-attempt_count',
+        }
+        order = sort_map.get(filter_sort, '-created_at')
+        if group_by_course:
+            # stable grouping: courses first (unlinked last), newest inside
+            exams = exams.order_by(F('course_id').asc(nulls_last=True), order)
+        else:
+            exams = exams.order_by(order)
+
         context['exams'] = exams
+        context['filter_course'] = filter_course
+        context['filter_status'] = filter_status
+        context['filter_sort'] = filter_sort
+        context['group_by_course'] = group_by_course
+        context['filter_courses'] = (
+            Course.objects.filter(instructor=user, exams__created_by=user)
+            .distinct().order_by('title'))
         # Instructor personal preference for the AI-generate modal default
         prefs = user.preferences or {}
         try:
