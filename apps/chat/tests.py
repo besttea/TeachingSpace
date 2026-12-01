@@ -188,6 +188,77 @@ class SlidesMaterialToolsTests(SimpleTestCase):
         self.assertIn("钢结构/01.ppt", material)
 
 
+class PlatformCourseToolsTests(TestCase):
+    """The assistant can see and read the in-app course library (published
+    courses only) — user-reported: 离散微分几何 was invisible because the
+    tool chain only scanned ClassLib files."""
+
+    def setUp(self):
+        from apps.accounts.models import User
+        from apps.learning.models import Cell, Chapter, Course, Lesson
+
+        instructor = User.objects.create_user(
+            username='pt_teacher', email='pt@example.com',
+            password='StrongPass123!', user_type='instructor')
+        self.published = Course.objects.create(
+            title='离散微分几何', slug='ddg', instructor=instructor,
+            difficulty_level='advanced', is_published=True,
+            description='离散曲面理论入门')
+        chapter = Chapter.objects.create(
+            course=self.published, title='第1章', order=1)
+        self.lesson = Lesson.objects.create(
+            chapter=chapter, title='曲面上的曲率', order=1,
+            description='离散曲率算子', status='published')
+        Cell.objects.create(lesson=self.lesson, cell_type='text', order=0,
+                            data={'markdown': '## 平均曲率\n离散平均曲率是…'})
+        Cell.objects.create(lesson=self.lesson, cell_type='code', order=1,
+                            data={'source': 'import numpy as np'})
+        self.draft = Course.objects.create(
+            title='未发布的秘密课程', slug='secret', instructor=instructor,
+            difficulty_level='beginner', is_published=False)
+
+    def test_list_includes_published_courses_only(self):
+        from .notebook_tools import list_notebooks
+        result = list_notebooks()
+        titles = {c['title'] for c in result['courses']}
+        self.assertIn('离散微分几何', titles)
+        self.assertNotIn('未发布的秘密课程', titles)
+        ddg = [c for c in result['courses'] if c['title'] == '离散微分几何'][0]
+        self.assertEqual(ddg['kind'], 'course')
+        self.assertIn('曲面上的曲率', ddg['sections'][0])
+
+    def test_course_digest(self):
+        from .notebook_tools import get_course_digest
+        result = get_course_digest('离散微分几何')
+        self.assertIn('digest', result)
+        self.assertIn('曲面上的曲率', result['digest'])
+        self.assertIn('离散曲面理论入门', result['digest'])
+        # draft courses are invisible — never readable via the assistant
+        self.assertIn('error', get_course_digest('未发布的秘密课程'))
+        self.assertIn('error', get_course_digest('不存在'))
+
+    def test_course_section_reads_cells(self):
+        from .notebook_tools import get_course_section
+        result = get_course_section('离散微分几何', '曲面上的曲率')
+        self.assertIn('section', result)
+        self.assertIn('平均曲率', result['section'])
+        self.assertIn('import numpy as np', result['section'])
+        # by index too
+        result = get_course_section('离散微分几何', '1')
+        self.assertIn('平均曲率', result['section'])
+        # unknown lesson → error + available list
+        result = get_course_section('离散微分几何', '不存在的单元')
+        self.assertIn('error', result)
+        self.assertIn('曲面上的曲率', result['available_sections'][0])
+
+    def test_tool_executor_dispatch(self):
+        from .notebook_tools import execute_tool
+        result = execute_tool('get_course_digest', {'course': '离散微分几何'})
+        self.assertIn('digest', result)
+        result = execute_tool('get_course_section', {'course': '离散微分几何'})
+        self.assertIn('error', result)  # missing arg → TypeError → error
+
+
 class ChatAIServiceToolLoopTests(TestCase):
     """Tool-use loop with a mocked Anthropic client."""
 
@@ -208,7 +279,9 @@ class ChatAIServiceToolLoopTests(TestCase):
         # First API call must have advertised the tools
         first_call = fake.messages.calls[0]
         tool_names = {t['name'] for t in first_call['tools']}
-        self.assertEqual(tool_names, {'list_notebooks', 'get_notebook_digest', 'get_notebook_section'})
+        self.assertEqual(tool_names, {'list_notebooks', 'get_notebook_digest',
+                                      'get_notebook_section',
+                                      'get_course_digest', 'get_course_section'})
         # Second call must carry the tool result back
         second_messages = fake.messages.calls[1]['messages']
         self.assertTrue(any(

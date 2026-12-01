@@ -38,17 +38,17 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     {
         "name": "list_notebooks",
         "description": (
-            "列出可用的教学资料（ClassLib 目录中的 notebook 与 PPT 课件转文本），"
-            "包含每份资料的结构概览（如 1.1 数字常量）。当学生问'有什么资料/课程'"
-            "或不确定该查哪份资料时，先调用此工具。"
+            "列出可用的教学资料：① ClassLib 素材（notebook 与 PPT 课件转文本）；"
+            "② 平台课程库中已发布的课程（含各课程单元结构概览）。当学生问"
+            "'有什么资料/课程'或不确定该查哪份资料时，先调用此工具。"
         ),
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
         "name": "get_notebook_digest",
         "description": (
-            "查看指定 notebook 的结构摘要：章节、各小节标题与要点、单元格统计、噪音提示。"
-            "回答'这门课讲什么/包含哪些内容'类问题时调用。"
+            "查看指定 ClassLib 素材的结构摘要：章节、各小节标题与要点、单元格统计、噪音提示。"
+            "回答'这本 notebook 讲什么/包含哪些内容'类问题时调用。"
         ),
         "input_schema": {
             "type": "object",
@@ -81,6 +81,45 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
                 },
             },
             "required": ["filename", "section"],
+        },
+    },
+    {
+        "name": "get_course_digest",
+        "description": (
+            "查看平台课程库中一门已发布课程的结构摘要：简介、章节与课程单元列表"
+            "（含每单元的单元格统计）。回答'这门课讲什么/包含哪些内容'类问题时调用。"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "course": {
+                    "type": "string",
+                    "description": "课程标题，例如 离散微分几何（先用 list_notebooks 获取准确课程名）",
+                },
+            },
+            "required": ["course"],
+        },
+    },
+    {
+        "name": "get_course_section",
+        "description": (
+            "读取平台课程库中一门已发布课程的某一课程单元的完整内容：文本讲解与代码示例。"
+            "回答该课程的具体知识点问题（如'这门课的 XX 单元讲了什么'）时必须先调用此工具，"
+            "基于返回的真实内容回答，不要凭记忆编造。"
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "course": {
+                    "type": "string",
+                    "description": "课程标题，例如 离散微分几何（先用 list_notebooks 获取准确课程名）",
+                },
+                "lesson": {
+                    "type": "string",
+                    "description": "课程单元编号或标题，例如 '3' 或 '曲面上的曲率'",
+                },
+            },
+            "required": ["course", "lesson"],
         },
     },
 ]
@@ -173,9 +212,142 @@ def _section_error(doc: NotebookDoc, section: str) -> Dict[str, Any]:
     }
 
 
+def _platform_courses():
+    """Published platform courses (the in-app course library) — the DB
+    counterpart of ClassLib materials. Drafts are never exposed: the chat
+    assistant serves students, who must not see unpublished content.
+
+    Defensive: DB-unavailable contexts (SimpleTestCase, mid-migrate) return
+    [] — material listing must never fail because of the course table."""
+    from apps.learning.models import Course
+
+    try:
+        return list(Course.objects.filter(is_published=True)
+                    .prefetch_related('chapters__lessons__cells')
+                    .order_by('-created_at'))
+    except Exception as e:  # pragma: no cover — no DB in SimpleTestCase
+        logger.warning('platform course listing unavailable: %s', e)
+        return []
+
+
+def _course_lessons(course) -> list:
+    """Ordered (chapter, lesson) rows for a course (prefetch-friendly)."""
+    rows = []
+    for chapter in course.chapters.order_by('order', 'id'):
+        for lesson in chapter.lessons.order_by('order', 'id'):
+            rows.append((chapter, lesson))
+    return rows
+
+
+def _resolve_course(name: str):
+    """Resolve a published course by title (exact) or slug; accepts the
+    '平台课程/<title>' display prefix from list_notebooks. None when not
+    found or unpublished (assistant must never read drafts)."""
+    from apps.learning.models import Course
+
+    if not name:
+        return None
+    key = name.strip()
+    if key.startswith('平台课程/'):
+        key = key[len('平台课程/'):].strip()
+    course = (Course.objects.filter(is_published=True, title=key)
+              .prefetch_related('chapters__lessons__cells').first()
+              or Course.objects.filter(is_published=True, slug=key)
+              .prefetch_related('chapters__lessons__cells').first())
+    return course
+
+
+def list_platform_courses() -> list:
+    """Published courses with their lesson overviews (assistant-facing)."""
+    courses = []
+    for course in _platform_courses():
+        lessons = _course_lessons(course)
+        cell_stats = {'markdown': 0, 'code': 0}
+        for _chapter, lesson in lessons:
+            for cell in lesson.cells.all():
+                cell_stats[cell.cell_type] = cell_stats.get(cell.cell_type, 0) + 1
+        courses.append({
+            'filename': f'平台课程/{course.title}',
+            'title': course.title,
+            'kind': 'course',
+            'stats': {
+                'total': len(lessons),
+                'markdown': cell_stats['markdown'],
+                'code': cell_stats['code'],
+                'with_output': 0,
+                'noise': 0,
+            },
+            'sections': [
+                f'{index}. {lesson.title}（{chapter.title}）'
+                for index, (chapter, lesson) in enumerate(lessons, start=1)
+            ][:50],
+        })
+    return courses
+
+
+def get_course_digest(course: str) -> Dict[str, Any]:
+    course_obj = _resolve_course(course)
+    if course_obj is None:
+        return {"error": f"找不到已发布课程：{course}（先用 list_notebooks 查询可用的课程名；草稿课程不对外）"}
+    lessons = _course_lessons(course_obj)
+    lines = [
+        f"# {course_obj.title} — 平台课程结构摘要",
+        f"共 {len(lessons)} 个课程单元",
+    ]
+    if course_obj.description:
+        lines.append(f"课程简介：{course_obj.description}")
+    lines.append("")
+    lines.append("## 课程单元")
+    for index, (chapter, lesson) in enumerate(lessons, start=1):
+        stats = {'markdown': 0, 'code': 0}
+        for cell in lesson.cells.all():
+            stats[cell.cell_type] = stats.get(cell.cell_type, 0) + 1
+        lines.append(
+            f"- **{index}. {lesson.title}**（{chapter.title}）"
+            f" | {stats['markdown']} 文本, {stats['code']} 代码")
+        if lesson.description:
+            lines.append(f"    说明: {lesson.description}")
+    return {"digest": "\n".join(lines)[:MAX_RESULT_CHARS]}
+
+
+def get_course_section(course: str, lesson: str) -> Dict[str, Any]:
+    course_obj = _resolve_course(course)
+    if course_obj is None:
+        return {"error": f"找不到已发布课程：{course}（先用 list_notebooks 查询可用的课程名；草稿课程不对外）"}
+    lessons = _course_lessons(course_obj)
+    target = None
+    for index, (chapter, lesson_obj) in enumerate(lessons, start=1):
+        if (str(index) == str(lesson).strip()
+                or lesson_obj.title == lesson.strip()
+                or lesson.strip() in lesson_obj.title):
+            target = (chapter, lesson_obj, index)
+            break
+    if target is None:
+        return {
+            "error": f"未找到课程单元 '{lesson}'",
+            "available_sections": [
+                f'{i}. {lsn.title}' for i, (_c, lsn) in enumerate(lessons, start=1)
+            ][:50],
+        }
+    chapter, lesson_obj, index = target
+    parts = [f"单元：{index}. {lesson_obj.title}（章节：{chapter.title}）"]
+    for cell in lesson_obj.cells.order_by('order'):
+        if cell.cell_type == 'text':
+            markdown = (cell.data or {}).get('markdown', '') or ''
+            parts.append(f"[讲解]\n{markdown[:MAX_CELL_CHARS]}")
+        elif cell.cell_type == 'code':
+            source = (cell.data or {}).get('source', '') or ''
+            parts.append(f"[代码示例]\n{source[:MAX_CELL_CHARS]}")
+        else:
+            caption = (cell.data or {}).get('caption', '') or ''
+            if caption:
+                parts.append(f"[{cell.cell_type}]\n{caption[:MAX_CELL_CHARS]}")
+    return {"section": "\n\n".join(parts)[:MAX_RESULT_CHARS]}
+
+
 def list_notebooks() -> Dict[str, Any]:
     """List ClassLib materials (notebooks + PPT-derived slide text) with a
-    per-material section overview."""
+    per-material section overview, PLUS the published platform courses."""
     notebooks = []
     for display, full_path in _iter_classlib_notebooks():
         try:
@@ -191,7 +363,7 @@ def list_notebooks() -> Dict[str, Any]:
                 "sections": [s.label for s in doc.sections],
             }
         )
-    return {"notebooks": notebooks}
+    return {"notebooks": notebooks, "courses": list_platform_courses()}
 
 
 def get_notebook_digest(filename: str) -> Dict[str, Any]:
@@ -332,6 +504,8 @@ TOOL_EXECUTORS = {
     "list_notebooks": list_notebooks,
     "get_notebook_digest": get_notebook_digest,
     "get_notebook_section": get_notebook_section,
+    "get_course_digest": get_course_digest,
+    "get_course_section": get_course_section,
 }
 
 
