@@ -475,6 +475,10 @@ class InstructorExamListView(LoginRequiredMixin, TemplateView):
             exams = exams.order_by(order)
 
         context['exams'] = exams
+        context['exam_specs'] = {
+            exam.id: json.dumps(list(exam.question_specs or []))
+            for exam in exams
+        }
         context['filter_course'] = filter_course
         context['filter_status'] = filter_status
         context['filter_sort'] = filter_sort
@@ -533,6 +537,33 @@ def _parse_exam_chapters(request, course) -> list:
     if not chapter_ids or course is None:
         return []
     return list(course.chapters.filter(id__in=chapter_ids))
+
+
+_SPEC_TYPE_NAMES = {
+    'multiple_choice': '选择题',
+    'true_false': '判断题',
+    'code': '编程题',
+    'essay': '简答题',
+}
+
+
+def _parse_exam_specs(request) -> list:
+    """Parse the 题型/数量/分值 rows posted by the form into question_specs.
+
+    Form field names: spec_count_<type> / spec_points_<type>. Rows with
+    count 0 are dropped (题型不生成); invalid values are skipped — the
+    server never stores a broken plan (empty result = auto distribution)."""
+    specs = []
+    for q_type, label in _SPEC_TYPE_NAMES.items():
+        try:
+            spec_count = int(request.POST.get(f'spec_count_{q_type}') or 0)
+            spec_points = int(request.POST.get(f'spec_points_{q_type}') or 0)
+        except (TypeError, ValueError):
+            continue
+        if spec_count >= 1 and 1 <= spec_points <= 100:
+            specs.append({'type': q_type, 'count': spec_count,
+                          'points': spec_points})
+    return specs
 
 
 @login_required
@@ -688,6 +719,8 @@ def exam_create(request):
             created_by=request.user,
         )
         exam.chapters.set(_parse_exam_chapters(request, course))
+        exam.question_specs = _parse_exam_specs(request)
+        exam.save()
         messages.success(
             request, f'考试《{exam.title}》已创建（草稿）——添加题目并审核后发布')
         return redirect('examination:exam-manage')
@@ -695,7 +728,9 @@ def exam_create(request):
     courses = Course.objects.all() if request.user.is_staff else \
         Course.objects.filter(instructor=request.user)
     return render(request, 'examination/exam_form.html',
-                  {'courses': courses})
+                  {'courses': courses,
+                   'spec_types': list(_SPEC_TYPE_NAMES.items()),
+                   'spec_map': {}})
 
 
 @login_required
@@ -760,6 +795,7 @@ def exam_edit(request, pk):
             request.POST.get('randomize_questions') == 'on')
         if course is not None or not course_id:
             exam.course = course
+        exam.question_specs = _parse_exam_specs(request)
         exam.save()
         exam.chapters.set(_parse_exam_chapters(request, exam.course))
         messages.success(request, f'考试《{exam.title}》已保存修改')
@@ -768,7 +804,10 @@ def exam_edit(request, pk):
     courses = Course.objects.all() if request.user.is_staff else \
         Course.objects.filter(instructor=request.user)
     return render(request, 'examination/exam_form.html',
-                  {'courses': courses, 'exam': exam})
+                  {'courses': courses, 'exam': exam,
+                   'spec_types': list(_SPEC_TYPE_NAMES.items()),
+                   'spec_map': {s.get('type'): s
+                                for s in (exam.question_specs or [])}})
 
 
 @login_required
@@ -794,6 +833,7 @@ def exam_ai_generate(request, pk):
         difficulty = data.get('difficulty', 'intermediate')
         topic = (data.get('topic') or '').strip()
         kp_ids = data.get('knowledge_point_ids')
+        raw_specs = data.get('question_specs')
     except (TypeError, ValueError):
         return JsonResponse({'success': False, 'error': '参数无效'}, status=400)
 
@@ -801,6 +841,26 @@ def exam_ai_generate(request, pk):
     count = max(1, min(count, skill_params('exam_generation')['max_questions']))
     if difficulty not in ('beginner', 'intermediate', 'advanced'):
         difficulty = 'intermediate'
+
+    # Question type/points plan (user request 2026-12-02): the dialog posts
+    # [{'type','count','points'}]; normalize server-side (invalid rows
+    # dropped, empty = auto distribution).
+    question_specs = []
+    if isinstance(raw_specs, list):
+        for spec in raw_specs:
+            if not isinstance(spec, dict):
+                continue
+            q_type = spec.get('type')
+            if q_type not in dict(Question.QUESTION_TYPES):
+                continue
+            try:
+                spec_count = int(spec.get('count', 0))
+                spec_points = int(spec.get('points', 0))
+            except (TypeError, ValueError):
+                continue
+            if 1 <= spec_count and 1 <= spec_points <= 100:
+                question_specs.append({'type': q_type, 'count': spec_count,
+                                       'points': spec_points})
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
@@ -838,7 +898,7 @@ def exam_ai_generate(request, pk):
 
     generate_exam_questions_task.delay(
         exam.id, count=count, difficulty=difficulty, topic=topic,
-        knowledge_points=knowledge_points)
+        knowledge_points=knowledge_points, question_specs=question_specs)
     if current_app.conf.task_always_eager:
         from .tasks import exam_gen_status
         status = exam_gen_status(exam.id)

@@ -103,7 +103,7 @@
                 {% endif %}
                 {% if exam.question_count == 0 %}
                 <button class="btn btn-sm btn-outline-dark"
-                        onclick="aiGenerateFlow({{ exam.id }}, '{{ exam.title|escapejs }}')">
+                        onclick="aiGenerateFlow({{ exam.id }}, '{{ exam.title|escapejs }}', {{ exam_specs|stat_get:exam.id|default:"[]" }})">
                     <i class="bi bi-stars"></i> AI 生成题目
                 </button>
                 {% endif %}
@@ -240,6 +240,36 @@
                 <div id="aiGenNoKp" class="alert alert-warning small mb-0 d-none">
                     该考试未关联课程或课程没有知识点——将按考试标题自主出题。
                 </div>
+                <div class="mt-3">
+                    <label class="form-label small mb-1">题型与分值（全部数量 0 = AI 自动配比）</label>
+                    <div class="border rounded p-2 bg-light small">
+                        <div class="row g-2 text-muted mb-1">
+                            <div class="col-4 fw-bold">题型</div>
+                            <div class="col-4 fw-bold">数量</div>
+                            <div class="col-4 fw-bold">每题分值</div>
+                        </div>
+                        <div class="row g-2 mb-1">
+                            <div class="col-4 d-flex align-items-center">选择题</div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecCount_multiple_choice" min="0" max="30" value="0"></div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecPoints_multiple_choice" min="0" max="100" value="0"></div>
+                        </div>
+                        <div class="row g-2 mb-1">
+                            <div class="col-4 d-flex align-items-center">判断题</div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecCount_true_false" min="0" max="30" value="0"></div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecPoints_true_false" min="0" max="100" value="0"></div>
+                        </div>
+                        <div class="row g-2 mb-1">
+                            <div class="col-4 d-flex align-items-center">编程题</div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecCount_code" min="0" max="30" value="0"></div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecPoints_code" min="0" max="100" value="0"></div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-4 d-flex align-items-center">简答题</div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecCount_essay" min="0" max="30" value="0"></div>
+                            <div class="col-4"><input type="number" class="form-control form-control-sm" id="aiSpecPoints_essay" min="0" max="100" value="0"></div>
+                        </div>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">取消</button>
@@ -265,11 +295,24 @@
     // AI 生成整卷（skill 模式：知识点勾选 → 题型分布 → 逐题生成 → 沙箱验证）
     let aiGenExamId = null;
 
-    async function aiGenerateFlow(examId, examTitle) {
+    async function aiGenerateFlow(examId, examTitle, specsJson) {
         aiGenExamId = examId;
         document.getElementById('aiGenExamTitle').textContent = '考试：' + examTitle;
         document.getElementById('aiGenCount').value = {{ default_question_count|default:10 }};
         document.getElementById('aiGenDifficulty').value = 'intermediate';
+        // 题型与分值：预填考试的配置（无则全 0 = 自动配比）
+        ['multiple_choice', 'true_false', 'code', 'essay'].forEach(t => {
+            document.getElementById('aiSpecCount_' + t).value = 0;
+            document.getElementById('aiSpecPoints_' + t).value = 0;
+        });
+        (specsJson || []).forEach(spec => {
+            const countEl = document.getElementById('aiSpecCount_' + spec.type);
+            const pointsEl = document.getElementById('aiSpecPoints_' + spec.type);
+            if (countEl && pointsEl) {
+                countEl.value = spec.count || 0;
+                pointsEl.value = spec.points || 0;
+            }
+        });
         const kpSection = document.getElementById('aiGenKpSection');
         const kpList = document.getElementById('aiGenKpList');
         const noKp = document.getElementById('aiGenNoKp');
@@ -313,6 +356,19 @@
             .map(box => parseInt(box.value, 10));
     }
 
+    function collectSpecs() {
+        const specs = [];
+        ['multiple_choice', 'true_false', 'code', 'essay'].forEach(t => {
+            const count = parseInt(document.getElementById('aiSpecCount_' + t).value, 10) || 0;
+            const points = parseInt(document.getElementById('aiSpecPoints_' + t).value, 10) || 0;
+            if (count >= 1 && points >= 1) {
+                specs.push({type: t, count: Math.min(count, 30),
+                            points: Math.min(points, 100)});
+            }
+        });
+        return specs;
+    }
+
     async function confirmAiGenerate() {
         const count = Math.max(1, Math.min(30,
             parseInt(document.getElementById('aiGenCount').value, 10) || 10));
@@ -328,6 +384,7 @@
                     count: count,
                     difficulty: difficulty,
                     knowledge_point_ids: selectedKpIds(),
+                    question_specs: collectSpecs(),
                 })
             });
             const data = await resp.json();

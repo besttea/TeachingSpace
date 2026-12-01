@@ -51,6 +51,12 @@ class Exam(models.Model):
     chapters = models.ManyToManyField(
         Chapter, blank=True, related_name='exams',
         verbose_name="覆盖章节（生成范围）")
+    # Question type/points plan (user request 2026-12-02):
+    # [{'type': 'multiple_choice', 'count': 8, 'points': 4}, ...] — when
+    # non-empty, AI generation follows this plan exactly (planner skipped,
+    # points server-forced); empty = auto distribution.
+    question_specs = models.JSONField(
+        default=list, blank=True, verbose_name="题型与分值配置")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
 

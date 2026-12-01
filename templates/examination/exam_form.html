@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load exam_filters %}
 
 {% block title %}新建考试 - Python Learning{% endblock %}
 
@@ -67,6 +68,37 @@
                         <label class="form-label" for="max_attempts">最大尝试次数</label>
                         <input type="number" class="form-control" id="max_attempts"
                                name="max_attempts" value="{{ exam.max_attempts|default:3 }}" min="1" max="20" required>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">题型与分值配置（可选）</label>
+                    <div class="border rounded p-2 bg-light small">
+                        <div class="row g-2 text-muted mb-1">
+                            <div class="col-4 fw-bold">题型</div>
+                            <div class="col-4 fw-bold">数量</div>
+                            <div class="col-4 fw-bold">每题分值</div>
+                        </div>
+                        {% for spec_type, spec_label in spec_types %}
+                        {% with spec=spec_map|stat_get:spec_type %}
+                        <div class="row g-2 mb-1">
+                            <div class="col-4 d-flex align-items-center">{{ spec_label }}</div>
+                            <div class="col-4">
+                                <input type="number" class="form-control form-control-sm"
+                                       name="spec_count_{{ spec_type }}" min="0" max="30"
+                                       value="{{ spec.count|default:0 }}">
+                            </div>
+                            <div class="col-4">
+                                <input type="number" class="form-control form-control-sm"
+                                       name="spec_points_{{ spec_type }}" min="0" max="100"
+                                       value="{{ spec.points|default:0 }}">
+                            </div>
+                        </div>
+                        {% endwith %}
+                        {% endfor %}
+                    </div>
+                    <div class="form-text">
+                        数量填 0 = 该题型不生成；全部为 0 = AI 自动配比（原行为）。
+                        「AI 生成题目」弹窗中同样可以调整，生成时会以弹窗配置为准。
                     </div>
                 </div>
                 <div class="form-check mb-2">

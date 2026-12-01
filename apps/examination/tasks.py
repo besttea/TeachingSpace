@@ -198,7 +198,8 @@ def bulk_modify_questions_task(self, exam_id: int, question_ids, instruction: st
 def generate_exam_questions_task(self, exam_id: int, count: int = 10,
                                  difficulty: str = 'intermediate',
                                  topic: str = '',
-                                 knowledge_points=None):
+                                 knowledge_points=None,
+                                 question_specs=None):
     """Two-phase AI generation of a full exam (ExamSkill) saved as questions.
 
     The exam row must already exist (created by the form or the manage
@@ -207,12 +208,22 @@ def generate_exam_questions_task(self, exam_id: int, count: int = 10,
     per KP, distinct-first — no duplicates by construction); otherwise it
     falls back to autonomous topic generation. Progress is published to
     the cache under exam_gen_status:<id> for frontend polling.
-    """
+
+    ``question_specs`` (user request 2026-12-02): explicit type/points plan
+    — when provided, it is persisted on the exam and passed to the skill
+    (planner skipped, points server-forced). None → use the exam's stored
+    specs; empty → auto distribution."""
     from .models import Exam
 
     exam = Exam.objects.filter(pk=exam_id).first()
     if exam is None:
         return
+
+    if question_specs is not None:
+        exam.question_specs = question_specs
+        exam.save(update_fields=['question_specs', 'updated_at'])
+    else:
+        question_specs = exam.question_specs or []
 
     if knowledge_points is None and exam.course_id:
         knowledge_points = [
@@ -255,7 +266,8 @@ def generate_exam_questions_task(self, exam_id: int, count: int = 10,
         result = ExamSkill().run(
             topic or exam.title, difficulty, count,
             knowledge_points=knowledge_points,
-            bank_material=bank_material)
+            bank_material=bank_material,
+            question_specs=question_specs)
         questions = result.get('questions', [])
 
         # v4 Phase 3 dedup backstop: drop questions whose fingerprint

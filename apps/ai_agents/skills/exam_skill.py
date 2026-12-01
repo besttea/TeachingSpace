@@ -92,26 +92,60 @@ class ExamSkill(Skill):
         self.params = skill_params(self.name)
 
     def run(self, topic, difficulty='intermediate', count=10,
-            knowledge_points=None, bank_material=None) -> dict:
+            knowledge_points=None, bank_material=None,
+            question_specs=None) -> dict:
         """``bank_material`` (v4 Phase 3): {kp_id: candidate_text} — bank
         questions fetched by the CALLER (skills stay DB-free) and injected
-        into each per-KP prompt as grounding material."""
+        into each per-KP prompt as grounding material.
+
+        ``question_specs`` (user request 2026-12-02): explicit type/points
+        plan — [{'type': 'multiple_choice', 'count': 8, 'points': 4}, ...].
+        When provided, the planner is SKIPPED and questions are generated
+        exactly per spec with server-forced points. Empty/zero-count specs
+        keep the planner flow (auto distribution)."""
         params = self.params
         count = max(1, min(count, params['max_questions']))
         knowledge_points = knowledge_points or []
         bank_material = bank_material or {}
 
-        # ---- Phase 1 (planner): question type distribution ----
-        try:
-            plan = HarnessCore.call(
-                _plan_prompt(topic, difficulty, count, knowledge_points),
-                role='planner', system_prompt=_QUESTION_SYSTEM,
-                temperature=params['plan_temperature'],
-                max_tokens=params['plan_max_tokens'], json_mode=True)
-            types = plan.get('types', []) if isinstance(plan, dict) else []
-        except Exception as e:
-            logger.warning('type planning failed (%s) — using default mix', e)
-            types = ['multiple_choice'] * max(1, count - 2) + ['code', 'essay']
+        # Normalize the spec list: valid types, count>=1, points>=1.
+        specs = []
+        if question_specs:
+            for spec in question_specs:
+                if not isinstance(spec, dict):
+                    continue
+                q_type = spec.get('type')
+                if q_type not in _TYPE_CONTRACTS:
+                    continue
+                try:
+                    spec_count = int(spec.get('count', 0))
+                    spec_points = int(spec.get('points', 0))
+                except (TypeError, ValueError):
+                    continue
+                if spec_count >= 1 and 1 <= spec_points <= 100:
+                    specs.append({'type': q_type, 'count': spec_count,
+                                  'points': spec_points})
+
+        if specs:
+            # ---- Spec mode: expand the explicit plan into the type list ----
+            types = []
+            points_by_index = []
+            for spec in specs:
+                types.extend([spec['type']] * spec['count'])
+                points_by_index.extend([spec['points']] * spec['count'])
+        else:
+            # ---- Phase 1 (planner): question type distribution ----
+            try:
+                plan = HarnessCore.call(
+                    _plan_prompt(topic, difficulty, count, knowledge_points),
+                    role='planner', system_prompt=_QUESTION_SYSTEM,
+                    temperature=params['plan_temperature'],
+                    max_tokens=params['plan_max_tokens'], json_mode=True)
+                types = plan.get('types', []) if isinstance(plan, dict) else []
+            except Exception as e:
+                logger.warning('type planning failed (%s) — using default mix', e)
+                types = ['multiple_choice'] * max(1, count - 2) + ['code', 'essay']
+            points_by_index = []
         types = [t for t in types[:count] if t in _TYPE_CONTRACTS]
 
         # ---- Phase 2 (worker): one short request per question ----
@@ -128,12 +162,18 @@ class ExamSkill(Skill):
             material = ''
             if knowledge_point:
                 material = bank_material.get(knowledge_point.get('id'), '')
+            # Spec mode: server-forced points per question (parallel list)
+            spec_points = (points_by_index[index] if points_by_index
+                           and index < len(points_by_index) else None)
             question = self._generate_question(topic, difficulty, q_type, index,
                                                questions,
                                                knowledge_point=knowledge_point,
-                                               bank_material=material)
+                                               bank_material=material,
+                                               points=spec_points)
             if not question:
                 continue
+            if spec_points is not None:
+                question['points'] = spec_points
             if knowledge_point:
                 question['_knowledge_point_id'] = knowledge_point.get('id')
             if params['dedup_enabled'] and _is_duplicate(
@@ -168,10 +208,15 @@ class ExamSkill(Skill):
         return True, ''
 
     def _generate_question(self, topic, difficulty, q_type, index,
-                           existing, knowledge_point=None, bank_material=''):
+                           existing, knowledge_point=None, bank_material='',
+                           points=None):
         prompt = (
             f'Exam topic: {topic}（{difficulty}）. Create ONE {q_type} question '
             f'(#{index + 1}). Return JSON ONLY:\n{_TYPE_CONTRACTS[q_type]}')
+        if points is not None:
+            prompt += (
+                f'\nThis question MUST be worth exactly {points} points — '
+                f'set the "points" field to {points}.')
         if knowledge_point:
             prompt += (
                 f'\nTarget knowledge point (the question MUST test exactly '
