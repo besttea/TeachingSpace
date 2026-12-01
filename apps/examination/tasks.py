@@ -32,6 +32,80 @@ def _retry_countdown(retries: int) -> int:
     return min(120, 5 * 2 ** retries)
 
 
+def _grade_status_key(exam_id):
+    return f'exam_grade_status:{exam_id}'
+
+
+def exam_grade_status(exam_id) -> dict:
+    return cache.get(_grade_status_key(exam_id)) or {'status': 'none'}
+
+
+@shared_task(bind=True, max_retries=_MAX_RETRIES)
+def grade_exam_questions_task(self, exam_id: int):
+    """Whole-exam AI quality assessment (plan v3 1.4): grade every
+    question with the grader role. Per-question failures are SKIPPED and
+    counted — a broken question never aborts the batch."""
+    from .models import Exam
+
+    exam = Exam.objects.filter(pk=exam_id).first()
+    if exam is None:
+        return
+
+    cache.set(_grade_status_key(exam_id), {'status': 'running'}, _STATUS_TTL)
+    graded = 0
+    failed = 0
+    try:
+        from apps.ai_agents.skills import QuestionGradeSkill
+        from .question_ai import question_to_dict
+
+        skill = QuestionGradeSkill()
+        for question in exam.questions.all():
+            try:
+                result = skill.run(question_to_dict(question))
+                if result.get('score') is None and not result.get('verdict'):
+                    raise ValueError('grader returned nothing usable')
+                question.quality_score = result.get('score')
+                question.quality_verdict = result.get('verdict', '')
+                question.quality_feedback = {
+                    'issues': result.get('issues', []),
+                    'suggestions': result.get('suggestions', []),
+                }
+                question.save(update_fields=[
+                    'quality_score', 'quality_verdict', 'quality_feedback'])
+                graded += 1
+            except Exception as e:
+                logger.warning('exam %s question %s grading failed: %s',
+                               exam_id, question.id, e)
+                failed += 1
+
+        cache.set(_grade_status_key(exam_id), {
+            'status': 'done',
+            'graded': graded,
+            'failed': failed,
+        }, _STATUS_TTL)
+        notify_task(exam.created_by,
+                    f'考试「{exam.title}」整卷质量评估完成'
+                    f'（{graded} 题已评估，{failed} 题失败）',
+                    link=reverse('examination:exam-review', args=[exam.id]))
+    except Exception as e:
+        logger.warning('exam quality assessment attempt %s failed: %s',
+                       self.request.retries + 1, e)
+        if self.request.retries < self.max_retries and not self.request.is_eager:
+            cache.set(_grade_status_key(exam_id), {
+                'status': 'retrying',
+                'error': str(e)[:200],
+            }, _STATUS_TTL)
+            raise self.retry(exc=e, countdown=_retry_countdown(self.request.retries))
+        logger.exception('exam quality assessment failed for exam %s', exam_id)
+        cache.set(_grade_status_key(exam_id), {
+            'status': 'error',
+            'error': str(e)[:200],
+        }, _STATUS_TTL)
+        notify_task(exam.created_by,
+                    f'考试「{exam.title}」整卷质量评估失败：{str(e)[:120]}',
+                    link=reverse('examination:exam-review', args=[exam.id]))
+
+
 @shared_task(bind=True, max_retries=_MAX_RETRIES)
 def generate_exam_questions_task(self, exam_id: int, count: int = 10,
                                  difficulty: str = 'intermediate',

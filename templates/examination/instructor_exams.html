@@ -46,6 +46,12 @@
                    title="评阅待批改的简答题">
                     <i class="bi bi-journal-check"></i> 评阅
                 </a>
+                {% if exam.question_count > 0 %}
+                <button class="btn btn-sm btn-outline-dark"
+                        onclick="aiGradeAllFlow({{ exam.id }})">
+                    <i class="bi bi-clipboard-check"></i> 整卷质量评估
+                </button>
+                {% endif %}
                 <button class="btn btn-sm btn-{{ exam.is_published|yesno:'warning,success' }}"
                         onclick="togglePublish(this, {{ exam.id }})">
                     {{ exam.is_published|yesno:"下线,发布" }}
@@ -62,6 +68,12 @@
                     {% for kp in question.knowledge_points.all %}
                     <span class="badge bg-info ms-1" title="知识点">{{ kp.title }}</span>
                     {% endfor %}
+                    {% if question.quality_verdict %}
+                    <span class="badge {% if question.quality_verdict == '优' %}bg-success{% elif question.quality_verdict == '良' %}bg-warning text-dark{% else %}bg-danger{% endif %} ms-1"
+                          title="{% for issue in question.quality_feedback.issues %}{{ issue }}&#10;{% endfor %}">
+                        质量{{ question.quality_verdict }}{% if question.quality_score %} {{ question.quality_score }}{% endif %}
+                    </span>
+                    {% endif %}
                     <span class="d-inline-block ms-2">{{ question.question_text|truncatechars:80 }}</span>
                 </div>
                 <div class="btn-group">
@@ -72,6 +84,11 @@
                     <button class="btn btn-sm btn-outline-primary text-nowrap"
                             onclick="aiModifyFlow({{ question.id }}, '{{ question.question_text|truncatechars:20|escapejs }}')">
                         <i class="bi bi-stars"></i> AI 修改
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary text-nowrap"
+                            onclick="aiGradeFlow({{ question.id }}, this)"
+                            title="AI 质量评估（表述歧义/答案唯一性/难度标注）">
+                        <i class="bi bi-patch-check"></i> 评估
                     </button>
                 </div>
             </div>
@@ -329,6 +346,96 @@
         } else {
             alert('应用失败: ' + (applyData.error || ''));
         }
+    }
+
+    // ---- 题目质量评估（T36：grader 角色）----
+    async function aiGradeFlow(questionId, btn) {
+        btn.disabled = true;
+        const original = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 评估中…';
+        try {
+            const resp = await fetch(`/examination/api/questions/${questionId}/ai-grade/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            const data = await resp.json();
+            if (!data.success) {
+                alert('评估失败: ' + (data.error || '请确认已配置 AI 密钥'));
+                btn.innerHTML = original;
+                btn.disabled = false;
+                return;
+            }
+            let summary = `【质量评估】结论：${data.verdict || '未知'}`;
+            if (data.score != null) summary += `（${data.score} 分）`;
+            if (data.issues && data.issues.length) {
+                summary += '\n\n问题：\n- ' + data.issues.join('\n- ');
+            }
+            if (data.suggestions && data.suggestions.length) {
+                summary += '\n\n建议：\n- ' + data.suggestions.join('\n- ');
+            }
+            alert(summary);
+            preserveStateAndReload();
+        } catch (e) {
+            alert('请求失败，请重试');
+            btn.innerHTML = original;
+            btn.disabled = false;
+        }
+    }
+
+    async function aiGradeAllFlow(examId) {
+        const badge = document.getElementById('genBadge' + examId);
+        if (!confirm('对整卷所有题目进行 AI 质量评估？（逐题调用，题多耗时较长；完成后站内通知会提醒你）')) return;
+        badge.textContent = '⏳ 整卷评估中…';
+        try {
+            const resp = await fetch(`/examination/api/${examId}/ai-grade-all/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            const data = await resp.json();
+            if (!data.success) {
+                badge.textContent = '';
+                alert('启动失败: ' + (data.error || '请确认已配置 AI 密钥'));
+                return;
+            }
+            if (data.queued) {
+                await pollGradeStatus(examId, badge);
+            } else {
+                finishGradeAll(data.status, badge);
+            }
+        } catch (e) {
+            badge.textContent = '';
+            alert('请求失败，请重试');
+        }
+    }
+
+    async function pollGradeStatus(examId, badge) {
+        for (let i = 0; i < 240; i++) {
+            await new Promise(r => setTimeout(r, 3000));
+            try {
+                const resp = await fetch(`/examination/api/${examId}/ai-grade-status/`);
+                const data = await resp.json();
+                const status = data.status || 'none';
+                if (status === 'done') { finishGradeAll(data, badge); return; }
+                if (status === 'error') {
+                    badge.textContent = '';
+                    alert('整卷评估失败: ' + (data.error || '请重试'));
+                    return;
+                }
+                if (status === 'retrying') badge.textContent = '⏳ 整卷评估中（重试）…';
+            } catch (e) { /* transient — keep polling */ }
+        }
+        badge.textContent = '';
+        alert('评估超时，请稍后查看站内通知');
+    }
+
+    function finishGradeAll(status, badge) {
+        badge.textContent = '';
+        let message = `整卷评估完成：${status.graded || 0} 题已评估`;
+        if (status.failed) message += `，${status.failed} 题失败`;
+        alert(message);
+        preserveStateAndReload();
     }
 </script>
 {% endblock %}

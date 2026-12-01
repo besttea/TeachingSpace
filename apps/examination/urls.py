@@ -16,6 +16,9 @@ urlpatterns = [
     path('api/<int:pk>/ai-knowledge-points/', views.exam_ai_knowledge_points,
          name='exam-ai-knowledge-points'),
     path('api/questions/<int:pk>/ai-modify/', views.question_ai_modify, name='question-ai-modify'),
+    path('api/questions/<int:pk>/ai-grade/', views.question_ai_grade, name='question-ai-grade'),
+    path('api/<int:pk>/ai-grade-all/', views.exam_ai_grade_all, name='exam-ai-grade-all'),
+    path('api/<int:pk>/ai-grade-status/', views.exam_ai_grade_status, name='exam-ai-grade-status'),
     path('manage/questions/<int:pk>/edit/', views.question_edit, name='question-edit'),
     path('<int:pk>/', views.ExamDetailView.as_view(), name='exam-detail'),
 

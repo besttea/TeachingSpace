@@ -718,6 +718,75 @@ def question_ai_modify(request, pk):
         return JsonResponse({'success': False, 'error': '修改失败，请重试'}, status=500)
 
 
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('question_ai_grade', limit=20, window_seconds=3600)
+def question_ai_grade(request, pk):
+    """AI quality assessment for ONE question (grader role, plan v3 1.4).
+
+    Synchronous — a single grader call is short; the result persists on the
+    question (quality_score/verdict/feedback) and is returned as JSON.
+    """
+    question = get_object_or_404(Question, pk=pk)
+    if not (request.user == question.exam.created_by or request.user.is_staff):
+        return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
+
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured():
+        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+
+    from apps.ai_agents.skills import QuestionGradeSkill
+    from .question_ai import question_to_dict
+
+    result = QuestionGradeSkill().run(question_to_dict(question))
+    if result.get('score') is None and not result.get('verdict'):
+        return JsonResponse({'success': False,
+                             'error': 'AI 未返回有效评估结果，请重试'}, status=400)
+
+    question.quality_score = result.get('score')
+    question.quality_verdict = result.get('verdict', '')
+    question.quality_feedback = {
+        'issues': result.get('issues', []),
+        'suggestions': result.get('suggestions', []),
+    }
+    question.save(update_fields=[
+        'quality_score', 'quality_verdict', 'quality_feedback'])
+    return JsonResponse({'success': True, **result})
+
+
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('exam_ai_grade_all', limit=20, window_seconds=3600)
+def exam_ai_grade_all(request, pk):
+    """Queue whole-exam AI quality assessment (async + polling, T40
+    notification on completion)."""
+    exam = get_object_or_404(Exam, pk=pk)
+    if not (request.user == exam.created_by or request.user.is_staff):
+        return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
+
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured():
+        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+
+    from celery import current_app
+    from .tasks import exam_grade_status, grade_exam_questions_task
+
+    grade_exam_questions_task.delay(exam.id)
+    if current_app.conf.task_always_eager:
+        return JsonResponse({'success': True, 'queued': False,
+                             'status': exam_grade_status(exam.id)})
+    return JsonResponse({'success': True, 'queued': True})
+
+
+@login_required
+def exam_ai_grade_status(request, pk):
+    exam = get_object_or_404(Exam, pk=pk)
+    if not (request.user == exam.created_by or request.user.is_staff):
+        return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
+    from .tasks import exam_grade_status
+    return JsonResponse(exam_grade_status(exam.id))
+
+
 class ExamReviewView(LoginRequiredMixin, TemplateView):
     """Instructor essay grading console: needs_review answers per attempt."""
 

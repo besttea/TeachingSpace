@@ -109,6 +109,16 @@ class Question(models.Model):
     order = models.IntegerField(default=0, verbose_name="题目顺序")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
 
+    # AI quality assessment (plan v3 1.4, T36): grader-role review results —
+    # score (0-100, None = not graded), verdict 优/良/需修改, and the
+    # concrete issues/suggestions as JSON.
+    quality_score = models.IntegerField(
+        null=True, blank=True, verbose_name="质量评分")
+    quality_verdict = models.CharField(
+        max_length=20, blank=True, verbose_name="质量结论")
+    quality_feedback = models.JSONField(
+        default=dict, blank=True, verbose_name="质量反馈（问题与建议）")
+
     class Meta:
         db_table = 'exam_questions'
         ordering = ['order', 'id']
