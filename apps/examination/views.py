@@ -8,7 +8,7 @@ from django.http import HttpResponse, JsonResponse, Http404, FileResponse
 from django.views.decorators.http import require_http_methods
 from django.utils import timezone
 from django.db import transaction
-from django.db.models import Count, F, Prefetch, Q
+from django.db.models import Avg, Count, F, Prefetch, Q
 from django.conf import settings
 from django.core.files.base import ContentFile
 import json
@@ -1033,6 +1033,127 @@ def question_difficulty_adopt(request, pk):
     question.save(update_fields=['difficulty'])
     return JsonResponse({'success': True,
                          'message': f'已调整难度为 {question.get_difficulty_display()}'})
+
+
+# ---------------------------------------------------------------------------
+# Question bank page (v4 Phase 4 + T57): dashboard, browse, promote, clone
+# ---------------------------------------------------------------------------
+
+
+@login_required
+def instructor_bank_view(request):
+    """Question-bank console (instructor/staff): coverage dashboard +
+    QKV-filtered question list with promote/clone actions."""
+    if not (request.user.is_staff or request.user.user_type == 'instructor'):
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+
+    from .models import QuestionIndex
+
+    params = request.GET
+    filter_course = (params.get('course') or '').strip()
+    filter_kp = (params.get('kp') or '').strip()
+    filter_difficulty = (params.get('difficulty') or '').strip()
+    filter_quality = (params.get('quality') or '').strip()
+    search = (params.get('q') or '').strip()
+
+    rows = QuestionIndex.objects.select_related(
+        'question', 'question__exam', 'question__exam__created_by')
+    if filter_course:
+        rows = rows.filter(course_id=filter_course)
+    if filter_difficulty:
+        rows = rows.filter(difficulty=filter_difficulty)
+    if filter_quality.isdigit():
+        rows = rows.filter(quality_score__gte=int(filter_quality))
+    if filter_kp:
+        rows = rows.filter(question__knowledge_points__id=filter_kp).distinct()
+    if search:
+        rows = rows.filter(question__question_text__icontains=search)
+    rows = rows.prefetch_related('question__knowledge_points')
+    questions = [row.question for row in rows.order_by(
+        'question__exam_id', '-updated_at')[:100]]
+
+    # Dashboard: per-course bank aggregates (T57 coverage matrix lite)
+    course_rows = (QuestionIndex.objects
+                   .filter(question__exam__isnull=True)
+                   .values('course_id', 'course__title')
+                   .annotate(count=Count('question'),
+                             avg_quality=Avg('quality_score')))
+    dashboard = [{
+        'course_id': row['course_id'],
+        'title': row['course__title'] or '未归属课程',
+        'count': row['count'],
+        'avg_quality': (round(row['avg_quality'])
+                        if row['avg_quality'] is not None else None),
+    } for row in course_rows]
+
+    context = {
+        'questions': questions,
+        'dashboard': dashboard,
+        'filter_course': filter_course,
+        'filter_kp': filter_kp,
+        'filter_difficulty': filter_difficulty,
+        'filter_quality': filter_quality,
+        'search': search,
+        'filter_courses': (Course.objects.filter(instructor=request.user)
+                           .order_by('title')),
+        'bank_exams': Exam.objects.filter(created_by=request.user)
+        .order_by('-created_at')[:20],
+    }
+    if filter_course:
+        from apps.learning.models import KnowledgePoint
+        context['filter_kps'] = KnowledgePoint.objects.filter(
+            course_id=filter_course).order_by('order', 'id')
+    return render(request, 'examination/question_bank.html', context)
+
+
+@login_required
+@require_http_methods(["POST"])
+def bank_promote_question(request, pk):
+    """Promote an exam question into the reusable bank (fingerprint-idempotent)."""
+    question = get_object_or_404(Question, pk=pk)
+    owner_ok = (question.exam_id is None
+                or request.user.is_staff
+                or question.exam.created_by == request.user)
+    if not owner_ok:
+        return JsonResponse({'success': False, 'error': 'Permission denied'},
+                            status=403)
+
+    from .question_bank import promote_to_bank
+    bank = promote_to_bank(question)
+    return JsonResponse({'success': True, 'bank_id': bank.id,
+                         'message': f'已入库（题库题 #{bank.id}）'})
+
+
+@login_required
+@require_http_methods(["POST"])
+def bank_clone_to_exam(request, pk):
+    """Clone a bank question into one of the instructor's exams."""
+    question = get_object_or_404(Question, pk=pk)
+    if not (request.user.is_staff or request.user.user_type == 'instructor'):
+        return JsonResponse({'success': False, 'error': 'Permission denied'},
+                            status=403)
+    if question.exam_id is not None:
+        return JsonResponse({'success': False,
+                             'error': '该题目不在题库中（属于考试）——请先入库'},
+                            status=400)
+
+    try:
+        data = json.loads(request.body or '{}')
+        exam_id = int(data.get('exam_id') or 0)
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': '参数错误'}, status=400)
+    exam = Exam.objects.filter(pk=exam_id).first()
+    if exam is None or (exam.created_by != request.user
+                        and not request.user.is_staff):
+        return JsonResponse({'success': False,
+                             'error': '考试不存在或不属于你'}, status=403)
+
+    from .question_bank import use_in_exam
+    order = exam.questions.count()
+    clone = use_in_exam(question, exam, order=order)
+    return JsonResponse({'success': True, 'question_id': clone.id,
+                         'message': f'已克隆到考试「{exam.title}」（第 {order + 1} 题）'})
 
 
 class ExamReviewView(LoginRequiredMixin, TemplateView):

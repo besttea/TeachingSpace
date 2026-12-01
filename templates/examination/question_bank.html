@@ -1,0 +1,172 @@
+{% extends 'base.html' %}
+{% load exam_filters %}
+
+{% block title %}题库 - Python Learning{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2><i class="bi bi-archive"></i> 题库</h2>
+        <a href="{% url 'examination:exam-manage' %}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left"></i> 返回考试管理
+        </a>
+    </div>
+
+    <!-- 看板（T57）：各课程题库覆盖与平均质量 -->
+    <div class="row g-3 mb-4">
+        {% for item in dashboard %}
+        <div class="col-md-3 col-6">
+            <div class="card h-100">
+                <div class="card-body py-2">
+                    <div class="small text-muted text-truncate">{{ item.title }}</div>
+                    <div class="fs-4 fw-bold">{{ item.count }} <span class="fs-6 fw-normal text-muted">题</span></div>
+                    <div class="small">
+                        平均质量
+                        {% if item.avg_quality is not None %}
+                        <span class="badge {% if item.avg_quality >= 85 %}bg-success{% elif item.avg_quality >= 70 %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ item.avg_quality }}</span>
+                        {% else %}
+                        <span class="text-muted">未评估</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="col-12 text-muted small">题库还是空的——在考试管理页对题目点「入库」，或使用整卷入库命令。</div>
+        {% endfor %}
+    </div>
+
+    <!-- QKV 筛选 -->
+    <form method="get" class="row g-2 mb-3 align-items-center">
+        <div class="col-md-2">
+            <select name="course" class="form-select form-select-sm">
+                <option value="">全部课程</option>
+                {% for c in filter_courses %}
+                <option value="{{ c.id }}" {% if filter_course == c.id|stringformat:"s" %}selected{% endif %}>{{ c.title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select name="kp" class="form-select form-select-sm" {% if not filter_course %}disabled{% endif %}>
+                <option value="">全部知识点</option>
+                {% for kp in filter_kps %}
+                <option value="{{ kp.id }}" {% if filter_kp == kp.id|stringformat:"s" %}selected{% endif %}>{{ kp.title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select name="difficulty" class="form-select form-select-sm">
+                <option value="">全部难度</option>
+                <option value="easy" {% if filter_difficulty == 'easy' %}selected{% endif %}>简单</option>
+                <option value="medium" {% if filter_difficulty == 'medium' %}selected{% endif %}>中等</option>
+                <option value="hard" {% if filter_difficulty == 'hard' %}selected{% endif %}>困难</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select name="quality" class="form-select form-select-sm">
+                <option value="">全部质量</option>
+                <option value="85" {% if filter_quality == '85' %}selected{% endif %}>≥85 优</option>
+                <option value="70" {% if filter_quality == '70' %}selected{% endif %}>≥70 良</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <input type="text" name="q" class="form-control form-control-sm"
+                   placeholder="搜索题干…" value="{{ search }}">
+        </div>
+        <div class="col-md-1">
+            <button type="submit" class="btn btn-sm btn-primary w-100">筛选</button>
+        </div>
+    </form>
+
+    <!-- 题目列表 -->
+    <div class="list-group">
+        {% for question in questions %}
+        {% with qrow=question.index_row %}
+        <div class="list-group-item py-2">
+            <div class="d-flex justify-content-between align-items-start">
+                <div class="me-3">
+                    <span class="badge bg-secondary">{{ question.get_question_type_display }}</span>
+                    <span class="badge bg-light text-dark border ms-1">{{ question.get_difficulty_display }}</span>
+                    {% if qrow.quality_verdict %}
+                    <span class="badge {% if qrow.quality_verdict == '优' %}bg-success{% elif qrow.quality_verdict == '良' %}bg-warning text-dark{% else %}bg-danger{% endif %} ms-1">
+                        质量{{ qrow.quality_verdict }}{% if qrow.quality_score %} {{ qrow.quality_score }}{% endif %}
+                    </span>
+                    {% endif %}
+                    {% if qrow.answer_total %}
+                    <span class="badge bg-light text-dark border ms-1"
+                          title="作答统计">通过率 {{ qrow.pass_rate }}%（{{ qrow.answer_total }}）</span>
+                    {% endif %}
+                    {% for kp in question.knowledge_points.all %}
+                    <span class="badge bg-info ms-1">{{ kp.title }}</span>
+                    {% endfor %}
+                    {% if question.exam %}
+                    <span class="badge bg-primary ms-1" title="属于考试（非题库题）">卷：{{ question.exam.title|truncatechars:20 }}</span>
+                    {% else %}
+                    <span class="badge bg-success ms-1">题库</span>
+                    {% endif %}
+                    <div class="mt-1">{{ question.question_text|truncatechars:120 }}</div>
+                </div>
+                <div class="btn-group text-nowrap">
+                    {% if question.exam %}
+                    <button class="btn btn-sm btn-outline-success"
+                            onclick="bankPromote({{ question.id }}, this)">
+                        <i class="bi bi-archive"></i> 入库
+                    </button>
+                    {% else %}
+                    <button class="btn btn-sm btn-outline-primary"
+                            onclick="bankClone({{ question.id }}, this)">
+                        <i class="bi bi-copy"></i> 克隆到考试
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+        {% empty %}
+        <div class="list-group-item text-muted">没有匹配的题目。先在考试管理页把题目「入库」，或对空考试使用「AI 生成题目」。</div>
+        {% endfor %}
+    </div>
+</div>
+
+<script>
+    async function bankPromote(questionId, btn) {
+        btn.disabled = true;
+        try {
+            const resp = await fetch(`/examination/api/bank/${questionId}/promote/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                alert(data.message);
+                location.reload();
+            } else {
+                alert(data.error || '入库失败');
+                btn.disabled = false;
+            }
+        } catch (e) { alert('请求失败，请重试'); btn.disabled = false; }
+    }
+
+    async function bankClone(questionId, btn) {
+        const examId = prompt('克隆到哪场考试？（输入考试 ID）\n\n你的最近考试：\n' +
+            [{% for exam in bank_exams %}'#{{ exam.id }} {{ exam.title|escapejs|truncatechars:20 }}'{% if not forloop.last %},{% endif %}{% endfor %}].join('\n'));
+        if (!examId) return;
+        btn.disabled = true;
+        try {
+            const resp = await fetch(`/examination/api/bank/${questionId}/clone/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({exam_id: parseInt(examId, 10)})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                alert(data.message);
+            } else {
+                alert(data.error || '克隆失败');
+            }
+        } catch (e) { alert('请求失败，请重试'); }
+        btn.disabled = false;
+    }
+</script>
+{% endblock %}

@@ -449,7 +449,7 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
 - `Exam`: Timed assessments
 - `Question`: Base question model (polymorphic) — `exam` nullable since v4 Phase 2 (bank questions = exam NULL, `source_question` provenance self-FK; `promote_to_bank`/`use_in_exam`/`promote_exam_to_bank` are the bank lifecycle, never share typed rows)
 - `MultipleChoiceQuestion`, `CodingQuestion`, `ShortAnswerQuestion`
-- `QuestionIndex`: QKV 索引（v4 Phase 1）——一题一行的 AI 提取查询面（Q 本体 / K 课程+kp 快照+难度 / V 质量+规范化指纹+作答统计），信号同步 + `rebuild_question_index` 重建；`apps/examination/question_bank.py` 是抽题统一入口（`query_questions`/`find_duplicates`/`near_duplicates`/`index_digest`），规划见 `docs/QUESTION_BANK_PLAN.md`
+- `QuestionIndex`: QKV 索引（v4 Phase 1）——一题一行的 AI 提取查询面（Q 本体 / K 课程+kp 快照+难度 / V 质量+规范化指纹+作答统计），信号同步 + `rebuild_question_index` 重建；`apps/examination/question_bank.py` 是抽题统一入口（`query_questions`/`find_duplicates`/`near_duplicates`/`index_digest`/`promote_to_bank`/`use_in_exam`/`bank_candidate_text`/`fingerprint_exists_in_course`）；教师题库页 `/examination/bank/`（T56/T57 看板+筛选+入库+克隆），规划见 `docs/QUESTION_BANK_PLAN.md`（v4 四阶段全部落地）
 - `ExamAttempt`: Student exam sessions
 - `Answer`: Student answers
 - `Certificate`: Generated PDFs

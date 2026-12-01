@@ -377,6 +377,7 @@ BaseAgent（薄适配层，API 不变 + role 参数）
 - **判分**：选择/判断 `auto_grade()`；编程题沙箱执行测试用例；简答题有 AI 时自动评分，否则 `needs_review` 人工评阅（后台评阅后 `calculate_score()` 需手动重算——当前由管理员操作触发）。
 - **证书**：`certificate_download` 惰性生成 PDF（reportlab + STSong-Light CID 字体，中文无需字体文件）；验证码 32 位；公开验证页按码查询。生成流程：先建记录拿验证码（PDF 内嵌）→ 再生成文件。
 - **考题 QKV 索引（v4 Phase 1）**：`QuestionIndex`（examination 0005）一题一行——AI 提取的唯一查询面。**索引非数据源**：信号三通道同步（`Question.post_save` / kp `m2m_changed` / `ExamAnswer.post_save`），`rebuild_question_index` 命令可随时全量重建。抽题统一走 `apps/examination/question_bank.py`（`query_questions` / `find_duplicates` / `near_duplicates` / `index_digest`），过滤用真实列与 M2M join，**不要对 `kp_ids` JSON 快照做数据库查询**（后端差异）。规划全貌见 `docs/QUESTION_BANK_PLAN.md`。
+- **题库生命周期（v4 Phase 2-4）**：`Question.exam` 可空——题库题 = exam NULL + `source_question` 出处链；`promote_to_bank`（指纹幂等）/ `use_in_exam`（卷内克隆，深拷贝题型行）是两个唯一写路径；**生成管道**（`generate_exam_questions_task`）= 先取 `bank_candidate_text` 注入 ExamSkill（Skill 保持 DB-free）→ 生成后 `fingerprint_exists_in_course` 同课程机械去重；教师题库页 `/examination/bank/`（看板 + QKV 筛选 + 入库/克隆端点）。注意：克隆**不要**走 `save_generated_questions`（难度硬编码 medium）。
 
 ### 6.5 异步任务（Celery）
 

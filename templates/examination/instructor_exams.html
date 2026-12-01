@@ -11,6 +11,10 @@
             <a href="{% url 'examination:exam-create' %}" class="btn btn-primary btn-sm">
                 <i class="bi bi-plus-lg"></i> 新建考试
             </a>
+            <a href="{% url 'examination:bank-manage' %}" class="btn btn-outline-success btn-sm"
+               title="题库：跨考试浏览/检索/入库/克隆">
+                <i class="bi bi-archive"></i> 题库
+            </a>
             <a href="{% url 'examination:exam-list' %}" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-arrow-left"></i> 返回考试列表
             </a>
@@ -164,6 +168,11 @@
                             onclick="aiGradeFlow({{ question.id }}, this)"
                             title="AI 质量评估（表述歧义/答案唯一性/难度标注）">
                         <i class="bi bi-patch-check"></i> 评估
+                    </button>
+                    <button class="btn btn-sm btn-outline-success text-nowrap"
+                            onclick="bankPromote({{ question.id }}, this)"
+                            title="克隆到题库（同题干已存在则复用，不产生副本）">
+                        <i class="bi bi-archive"></i> 入库
                     </button>
                 </div>
             </div>
@@ -601,9 +610,29 @@
         preserveStateAndReload();
     }
 
-    // ---- 难度校准采纳（T37：人工确认制）----
-    async function adoptDifficulty(questionId, difficulty) {
+    // ---- 题库入库（v4 Phase 4：指纹幂等）----
+    async function bankPromote(questionId, btn) {
+        btn.disabled = true;
         try {
+            const resp = await fetch(`/examination/api/bank/${questionId}/promote/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                alert(data.message);
+            } else {
+                alert(data.error || '入库失败');
+            }
+        } catch (e) {
+            alert('请求失败，请重试');
+        }
+        btn.disabled = false;
+    }
+
+    // ---- 难度校准采纳（T37：人工确认制）----
+    async function adoptDifficulty(questionId, difficulty) {        try {
             const resp = await fetch(`/examination/api/questions/${questionId}/difficulty-adopt/`, {
                 method: 'POST',
                 headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},

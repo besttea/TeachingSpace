@@ -7,6 +7,9 @@ urlpatterns = [
     # Exam list and detail
     path('', views.ExamListView.as_view(), name='exam-list'),
     path('manage/', views.InstructorExamListView.as_view(), name='exam-manage'),
+    path('bank/', views.instructor_bank_view, name='bank-manage'),
+    path('api/bank/<int:pk>/promote/', views.bank_promote_question, name='bank-promote'),
+    path('api/bank/<int:pk>/clone/', views.bank_clone_to_exam, name='bank-clone'),
     path('manage/create/', views.exam_create, name='exam-create'),
     path('api/exam-describe/', views.exam_describe, name='exam-describe'),
     path('api/exam-course-kp-info/', views.exam_course_kp_info, name='exam-course-kp-info'),

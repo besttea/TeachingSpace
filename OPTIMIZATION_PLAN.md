@@ -143,8 +143,9 @@
 | T52 | AI 助手看不到平台课程 | 用户反馈：明明有「离散微分几何」课，助手找不到——工具链只扫 ClassLib 素材，对 DB 课程库失明 | P0 | ✅ 工具链接入平台课程库：`list_notebooks` 增列**已发布**课程（含单元结构概览，草稿永不外泄）+ 新工具 `get_course_digest` / `get_course_section`（读结构摘要与单元真实内容）；SimpleTestCase 无 DB 时防御性返回空；真实数据验证助手可见 6 门课程并可读其单元内容 |
 | T53 | 考题库无 QKV 索引 | 用户指示：考题库 AI 提取问题最重要——题目挂在 Exam 下不可跨卷检索、QKV 要素分散、无指纹、统计现算 | P0 | ✅ v4 Phase 1（见 `docs/QUESTION_BANK_PLAN.md`）：`QuestionIndex` 表（Q 本体/K 课程+kp 快照+难度/V 质量+指纹+作答统计）+ 信号同步（Question post_save / kp m2m_changed / ExamAnswer post_save）+ `rebuild_question_index` 命令 + `question_bank.py` 查询层（条件抽题/指纹查重/近重复/统计/摘要）；真实数据 27 题入索引 |
 | T54 | 题目不可跨考试复用 | 克隆=复制副本，题库膨胀 | P1 | ✅ v4 Phase 2（题库一级化：`Question.exam` 可空 + `source_question` 出处自引用；`promote_to_bank` 指纹幂等入库 + `use_in_exam` 卷内克隆（深拷贝题型行/知识点/难度，不走硬编码 medium 的 save_generated_questions）+ `promote_exam_to_bank` 整卷命令；题库题课程回退取首个知识点；`exam.questions` 自动排除题库题，既有查询零回归；**决策归档：真共享语义推迟**——分值下沉 through 的收益与风险不成比例） |
-| T55 | 生成不先查题库 | ExamSkill 直接生成，题库沉淀不被复用 | P1 | v4 Phase 3（规划中：QKV 条件抽题优先 + 指纹去重替代负面清单 + 题库看板） |
-| T56 | 无题库管理 UI | 跨考试浏览/检索/克隆无入口 | P2 | v4 Phase 4（规划中：教师题库页 + admin 只读索引视图） |
+| T55 | 生成不先查题库 | ExamSkill 直接生成，题库沉淀不被复用 | P1 | ✅ v4 Phase 3（生成前先查题库：任务按知识点取 `bank_candidate_text`（QKV 条件：KP×质量≥60×题库题）注入 `bank_material`——Skill 保持 DB-free 沿用 CourseSkill 接地模式；逐题提示词注入候选题库题；生成后 `fingerprint_exists_in_course` 同课程指纹机械去重（负面清单之上叠加兜底，跨课程不误杀）） |
+| T56 | 无题库管理 UI | 跨考试浏览/检索/克隆无入口 | P2 | ✅ v4 Phase 4（教师「题库」页：覆盖看板（各课程题数/平均质量）+ QKV 筛选浏览（课程/知识点/难度/质量门槛/题干搜索）+ 题目行徽标（题库/所属卷、质量、通过率、知识点）+ 「入库」与「克隆到考试」按钮（端点带归属校验：外课题目 403、非题库题克隆 400、他人考试 403）；考试管理页添加入口） |
+| T57 | 题库看板缺失 | KP×题量×质量分布×通过率带无全局视图 | P2 | ✅ 题库页看板卡（各课程题库题数 + 平均质量徽标；通过率带已在题目行徽标展示） |
 | T49 | `test_cell_ai.py` / `training/tests.py` 3 个测试 | AI 端点测试 mock 了 Skill 却未 mock `is_configured`，无密钥环境（CI）必然失败 | P1 | ✅ 补 `is_configured` mock（与既有模式一致）；无密钥全量 538 测试验证通过 |
 | T50 | ClassLib 扫描链 | 土木课件（21 个 .ppt）对 AI 全链路不可见（扫描器只认 .ipynb） | P1 | ✅ 解析器 `parse_slides_txt` + `parse_material` 分发；`scripts/convert_classlib_ppts.ps1`（PowerPoint COM）转出 19 个 `.ppt.slides.txt` 伴侣文件；聊天工具/建课表单/接地链全部接入；正文回退匹配。`混凝土基本原理/3.ppt` 源文件损坏（HRESULT 0x80070570），待用户替换后重跑转换 |
 
@@ -370,6 +371,8 @@
 - 2026-12-01 ｜ 用户反馈修复 ｜ **T52 AI 助手接入平台课程库**（用户反馈：助手找不到「离散微分几何」课——根因：工具链只扫 ClassLib 素材，DB 课程库失明；修复：`list_notebooks` 增列已发布课程（草稿永不外泄）+ 新工具 `get_course_digest`/`get_course_section`（含章节单元结构、真实单元格内容、按编号/标题定位）；真实数据验证 6 门课程可见可读） ｜ 650 |
 - 2026-12-02 ｜ v4 Phase 1·考题库 QKV 索引 ｜ **T53 落地**（`docs/QUESTION_BANK_PLAN.md` 规划成文；`QuestionIndex` 表（examination 0005，Q 本体 OneToOne / K 课程+kp_ids 快照+难度 / V 质量+指纹+作答统计）+ 信号同步三通道（Question post_save、kp m2m_changed、ExamAnswer post_save——既有落库路径零改动）+ `rebuild_question_index` 命令（幂等，真实数据 27 题入索引）+ `question_bank.py` 查询层（QKV 条件抽题：课程/知识点/难度/质量门槛/通过率带/排除列表；指纹查重 O(1)；近重复 SequenceMatcher；统计与 AI 摘要 `index_digest`）；测试 13 个） ｜ 663 |
 - 2026-12-02 ｜ v4 Phase 2·题库一级化 ｜ **T54 落地**（`Question.exam` 可空（examination 0006）+ `source_question` 出处自引用；`promote_to_bank` 指纹幂等入库、`use_in_exam` 卷内克隆（`_clone_question` 深拷贝题型行/难度/知识点——不走硬编码 medium 的 save_generated_questions）、`promote_exam_to_bank` 整卷命令（新增/复用计数）；题库题课程回退取首个知识点（信号层）；`exam.questions` 自动排除题库题 → 判分/总分/视图零回归；**真共享语义决策归档**：分值下沉 through 收益与风险不成比例，克隆+出处链即为「卷内引用快照」）；测试 6 个） ｜ 669 |
+- 2026-12-02 ｜ v4 Phase 3·生成前先查题库 ｜ **T55 落地**（任务按知识点取 `bank_candidate_text`（KP×质量≥60×题库题）→ `bank_material` 注入 ExamSkill 逐题提示词（Skill 保持 DB-free）；生成后 `fingerprint_exists_in_course` 同课程指纹机械去重并入 `duplicates_skipped`（跨课程不误杀）；题库看板拆出 T57 待排期） ｜ 673 |
+- 2026-12-02 ｜ v4 Phase 4·题库管理页 ｜ **T56+T57 落地**（教师「题库」页 `/examination/bank/`：覆盖看板卡（各课程题库题数 + 平均质量徽标）+ QKV 筛选浏览（课程/知识点/难度/质量门槛/题干搜索）+ 题目行徽标（题库/所属卷、质量、通过率带、知识点）+ 「入库」（指纹幂等）与「克隆到考试」按钮（归属三重校验）；测试 9 个） ｜ 682 |
 
 - 2026-09-17 ｜ v3 冲刺①·知识点闭环 ｜ **覆盖矩阵**（教师工作台知识点行显示习题/考题/提交/通过率徽标，未出题红标一键跳练习创建页预选）；**考试按知识点勾选出题**（弹窗勾选/全选清空，服务端归属校验）；**学生知识点掌握度**（练习最近提交+考题正确性映射，未开始/学习中/已掌握 + 进度条）；**薄弱一键练**（?knowledge_point= 筛选横幅与空状态反馈） ｜ 393 |
 
