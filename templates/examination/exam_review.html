@@ -25,6 +25,17 @@
                 尝试 #{{ item.attempt.attempt_number }} ｜ 当前得分 {{ item.attempt.score|default:"未计分" }}
             </span>
         </div>
+        {% if item.kp_analysis.rows %}
+        <div class="card-body py-2 border-bottom">
+            <span class="small text-muted">按知识点：</span>
+            {% for row in item.kp_analysis.rows %}
+            <span class="badge {{ row.state_badge }} me-1" title="{{ row.correct }}/{{ row.graded }} 正确">
+                {{ row.kp.title }}
+                {% if row.score is not None %}{{ row.score }}%{% else %}待评分{% endif %}
+            </span>
+            {% endfor %}
+        </div>
+        {% endif %}
         <div class="list-group list-group-flush">
             {% for answer in item.answers %}
             <div class="list-group-item" id="answer-row-{{ answer.id }}">

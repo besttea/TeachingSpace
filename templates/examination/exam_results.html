@@ -70,6 +70,42 @@
         </div>
     </div>
 
+    <!-- Per-knowledge-point analysis (T45) -->
+    {% if kp_analysis.rows or kp_analysis.unbound.graded %}
+    <div class="row">
+        <div class="col-lg-10 mx-auto">
+            <div class="card mb-4">
+                <div class="card-header bg-light">
+                    <i class="bi bi-graph-up"></i> 按知识点分析
+                </div>
+                <div class="card-body">
+                    {% for row in kp_analysis.rows %}
+                    <div class="d-flex align-items-center mb-2">
+                        <div class="me-2" style="min-width: 10rem;">
+                            <strong>{{ row.kp.title }}</strong>
+                            <span class="badge {{ row.state_badge }} ms-1">{{ row.state }}</span>
+                        </div>
+                        <div class="progress flex-grow-1 me-2" style="height: 10px;">
+                            <div class="progress-bar {% if row.score is not None and row.score < 60 %}bg-danger{% elif row.score is not None and row.score < 85 %}bg-warning{% else %}bg-success{% endif %}"
+                                 role="progressbar" style="width: {{ row.score|default:0 }}%"></div>
+                        </div>
+                        <div class="small text-muted" style="min-width: 7rem;">
+                            {% if row.score is not None %}{{ row.score }}%（{{ row.correct }}/{{ row.graded }}）{% else %}待评分{% endif %}
+                            {% if row.pending %}<span class="text-muted">· {{ row.pending }} 待评</span>{% endif %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                    {% if kp_analysis.unbound.graded %}
+                    <div class="small text-muted mt-2">
+                        未绑定知识点题目：{{ kp_analysis.unbound.correct }}/{{ kp_analysis.unbound.graded }} 正确
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Detailed Answers -->
     <div class="row">
         <div class="col-lg-10 mx-auto">

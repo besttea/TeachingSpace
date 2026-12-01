@@ -732,6 +732,7 @@ class ExamReviewView(LoginRequiredMixin, TemplateView):
             raise PermissionDenied
 
         attempts = exam.student_attempts.filter(is_submitted=True).select_related('student')
+        from .kp_analysis import exam_kp_analysis
         review_items = []
         for attempt in attempts:
             essay_answers = ExamAnswer.objects.filter(
@@ -742,6 +743,8 @@ class ExamReviewView(LoginRequiredMixin, TemplateView):
                     'attempt': attempt,
                     'student': attempt.student,
                     'answers': essay_answers,
+                    # T45: the same per-KP analysis the student sees
+                    'kp_analysis': exam_kp_analysis(attempt),
                 })
         context['exam'] = exam
         context['review_items'] = review_items
@@ -941,6 +944,9 @@ class ExamResultsView(LoginRequiredMixin, DetailView):
             a.points_awarded for a in answers if a.points_awarded is not None
         )
         context['is_passing'] = student_exam.is_passing()
+        # T45: per-knowledge-point score analysis (which KPs scored low)
+        from .kp_analysis import exam_kp_analysis
+        context['kp_analysis'] = exam_kp_analysis(student_exam)
         # T7: answer keys/explanations are only shown when the exam allows
         # immediate results (show_results_immediately)
         context['show_details'] = student_exam.exam.show_results_immediately
