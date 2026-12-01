@@ -452,7 +452,8 @@ class InstructorExamListView(LoginRequiredMixin, TemplateView):
         ).select_related('course').prefetch_related(
             Prefetch('questions', queryset=Question.objects.order_by('order').prefetch_related(
                 'multiplechoicequestion', 'codequestion',
-                'essayquestion', 'truefalsequestion', 'knowledge_points'))
+                'essayquestion', 'truefalsequestion', 'knowledge_points')),
+            'chapters',
         )
 
         if filter_course:
@@ -519,6 +520,21 @@ class InstructorExamListView(LoginRequiredMixin, TemplateView):
 
 
 @login_required
+def _parse_exam_chapters(request, course) -> list:
+    """Validate posted chapter ids against the exam's course — server-side,
+    never trusts the form. Chapters require a course (posted ids for a
+    cleared/missing course are dropped)."""
+    chapter_ids = []
+    for raw in request.POST.getlist('chapters'):
+        try:
+            chapter_ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    if not chapter_ids or course is None:
+        return []
+    return list(course.chapters.filter(id__in=chapter_ids))
+
+
 @login_required
 @require_http_methods(["POST"])
 @rate_limit('exam_describe', limit=20, window_seconds=3600)
@@ -548,6 +564,39 @@ def exam_describe(request):
         return JsonResponse({'success': False,
                              'error': 'AI 未返回有效描述，请手动填写'}, status=400)
     return JsonResponse({'success': True, 'description': description})
+
+
+@login_required
+def exam_course_chapters(request):
+    """Chapter list for the exam form (user request 2026-12-02): chapters
+    of the selected course with their knowledge-point counts — the exam
+    declares its covered chapters, scoping AI generation."""
+    if not (request.user.is_staff or request.user.user_type == 'instructor'):
+        return JsonResponse({'success': False, 'error': 'Permission denied'},
+                            status=403)
+
+    try:
+        course_id = int(request.GET.get('course_id') or 0)
+    except (TypeError, ValueError):
+        course_id = 0
+    if not course_id:
+        return JsonResponse({'success': True, 'chapters': []})
+
+    qs = Course.objects.all() if request.user.is_staff else \
+        Course.objects.filter(instructor=request.user)
+    course = qs.filter(pk=course_id).first()
+    if course is None:
+        return JsonResponse({'success': False, 'error': '课程不存在或不属于你'},
+                            status=404)
+
+    chapters = []
+    for chapter in course.chapters.order_by('order', 'id'):
+        chapters.append({
+            'id': chapter.id,
+            'title': chapter.title,
+            'kp_count': chapter.knowledge_points.count(),
+        })
+    return JsonResponse({'success': True, 'chapters': chapters})
 
 
 @login_required
@@ -638,6 +687,7 @@ def exam_create(request):
             course=course,
             created_by=request.user,
         )
+        exam.chapters.set(_parse_exam_chapters(request, course))
         messages.success(
             request, f'考试《{exam.title}》已创建（草稿）——添加题目并审核后发布')
         return redirect('examination:exam-manage')
@@ -711,6 +761,7 @@ def exam_edit(request, pk):
         if course is not None or not course_id:
             exam.course = course
         exam.save()
+        exam.chapters.set(_parse_exam_chapters(request, exam.course))
         messages.success(request, f'考试《{exam.title}》已保存修改')
         return redirect('examination:exam-manage')
 
@@ -760,16 +811,23 @@ def exam_ai_generate(request, pk):
     # no duplicate questions by construction); otherwise autonomous topic
     # generation (user feedback 2026-09-17: ClassLib/课程素材接地与自主发挥并重).
     # Plan v3 1.2: the instructor may scope generation to a subset of KPs.
+    # An EMPTY selection means "no scoping" (the dialog hides the KP list on
+    # load failure) — never treat it as an invalid selection (user-reported:
+    # generation was hard-blocked with 400 after the KP list failed to load).
+    if not isinstance(kp_ids, list):
+        kp_ids = None
+    if kp_ids == []:
+        kp_ids = None
     knowledge_points = None
     if exam.course_id:
         course_kps = exam.course.knowledge_points.all()
-        if kp_ids is not None:
+        if kp_ids:
             course_kps = course_kps.filter(pk__in=kp_ids)
         knowledge_points = [
             {'id': kp.id, 'title': kp.title, 'description': kp.description}
             for kp in course_kps
         ]
-        if kp_ids is not None and not knowledge_points:
+        if kp_ids and not knowledge_points:
             return JsonResponse({
                 'success': False,
                 'error': '所选知识点均不存在或不属于关联课程'
@@ -798,16 +856,23 @@ def exam_ai_generate(request, pk):
 @login_required
 @require_http_methods(["GET"])
 def exam_ai_knowledge_points(request, pk):
-    """Knowledge points available for KP-scoped generation (plan v3 1.2)."""
+    """Knowledge points available for KP-scoped generation (plan v3 1.2).
+
+    Chapter-aware (T59): when the exam declares covered chapters, only the
+    knowledge points of those chapters are offered in the dialog — the
+    dialog matches the actual generation scope."""
     exam = get_object_or_404(Exam, pk=pk)
     if not (request.user == exam.created_by or request.user.is_staff):
         return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
     kps = []
     if exam.course_id:
+        course_kps = exam.course.knowledge_points.all()
+        if exam.chapters.exists():
+            course_kps = course_kps.filter(chapter__in=exam.chapters.all())
         kps = [
             {'id': kp.id, 'title': kp.title,
              'description': kp.description}
-            for kp in exam.course.knowledge_points.all()
+            for kp in course_kps
         ]
     return JsonResponse({'success': True, 'knowledge_points': kps})
 

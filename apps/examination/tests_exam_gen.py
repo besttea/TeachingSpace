@@ -141,6 +141,46 @@ class ExamAIGenerateTests(TestCase):
 
     @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
     @mock.patch('apps.ai_agents.skills.ExamSkill')
+    def test_empty_kp_selection_means_no_scoping(self, mock_skill, _mock_cfg):
+        """User-reported: after the KP dialog fails to load, the frontend
+        posts knowledge_point_ids=[] — this must mean 'no scoping'
+        (autonomous), NEVER a 400 that blocks generation entirely."""
+        mock_skill.return_value.run.return_value = {
+            'questions': [], 'code_validated': '0/0',
+            'duplicates_skipped': 0,
+        }
+        response = self._post(knowledge_point_ids=[])
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()['success'])
+        kwargs = mock_skill.return_value.run.call_args.kwargs
+        self.assertIsNone(kwargs['knowledge_points'])
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.ExamSkill')
+    def test_non_list_kp_ids_tolerated(self, mock_skill, _mock_cfg):
+        mock_skill.return_value.run.return_value = {
+            'questions': [], 'code_validated': '0/0',
+            'duplicates_skipped': 0,
+        }
+        response = self._post(knowledge_point_ids='12')
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()['success'])
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    def test_invalid_kp_ids_still_rejected(self, _mock_cfg):
+        from apps.learning.models import Course, KnowledgePoint
+        course = Course.objects.create(
+            title='校验课程', slug='kp-check-course',
+            instructor=self.instructor, difficulty_level='beginner')
+        KnowledgePoint.objects.create(course=course, title='真知识点')
+        self.exam.course = course
+        self.exam.save()
+        response = self._post(knowledge_point_ids=[9999])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('所选知识点均不存在', response.json()['error'])
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.ExamSkill')
     def test_eager_generation_saves_questions(self, mock_skill, _mock_cfg):
         mock_skill.return_value.run.return_value = {
             'questions': SAMPLE_QUESTIONS,

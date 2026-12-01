@@ -220,6 +220,22 @@ def generate_exam_questions_task(self, exam_id: int, count: int = 10,
             for kp in exam.course.knowledge_points.all()
         ]
 
+    # Chapter scope (user request 2026-12-02): when the exam declares
+    # covered chapters, generation only draws knowledge points from those
+    # chapters — applied to both the course-wide resolution above and an
+    # explicit KP selection from the dialog (intersection).
+    if exam.course_id and exam.chapters.exists():
+        scoped_ids = set(exam.course.knowledge_points.filter(
+            chapter__in=exam.chapters.all()).values_list('id', flat=True))
+        if knowledge_points is None:
+            knowledge_points = [
+                {'id': kp.id, 'title': kp.title, 'description': kp.description}
+                for kp in exam.course.knowledge_points.filter(
+                    id__in=scoped_ids)]
+        else:
+            knowledge_points = [kp for kp in knowledge_points
+                                if kp['id'] in scoped_ids]
+
     cache.set(_status_key(exam_id), {'status': 'running'}, _STATUS_TTL)
     try:
         from apps.ai_agents.skills import ExamSkill

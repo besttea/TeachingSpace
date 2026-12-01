@@ -14,6 +14,7 @@ urlpatterns = [
     path('manage/<int:pk>/edit/', views.exam_edit, name='exam-edit'),
     path('api/exam-describe/', views.exam_describe, name='exam-describe'),
     path('api/exam-course-kp-info/', views.exam_course_kp_info, name='exam-course-kp-info'),
+    path('api/exam-course-chapters/', views.exam_course_chapters, name='exam-course-chapters'),
     path('manage/<int:pk>/review/', views.ExamReviewView.as_view(), name='exam-review'),
     path('manage/<int:pk>/questions/bulk-delete/', views.exam_questions_bulk_delete, name='exam-questions-bulk-delete'),
     path('api/<int:pk>/questions/bulk-ai-modify/', views.exam_questions_bulk_ai_modify, name='exam-questions-bulk-ai-modify'),

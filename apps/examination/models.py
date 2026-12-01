@@ -2,7 +2,7 @@ from django.db import models
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils import timezone
-from apps.learning.models import Course, KnowledgePoint
+from apps.learning.models import Chapter, Course, KnowledgePoint
 import random
 import uuid
 
@@ -45,6 +45,12 @@ class Exam(models.Model):
     course = models.ForeignKey(
         Course, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='exams', verbose_name="关联课程")
+    # Chapter scope (user request 2026-12-02): exams can declare which
+    # chapters they cover — AI generation then only draws knowledge points
+    # from those chapters (期中只考前 5 章 style scoping).
+    chapters = models.ManyToManyField(
+        Chapter, blank=True, related_name='exams',
+        verbose_name="覆盖章节（生成范围）")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
 

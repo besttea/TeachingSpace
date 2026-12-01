@@ -47,6 +47,10 @@
                         不关联则按考试标题自主发挥。
                     </div>
                     <div class="form-text" id="kpInfo" style="display:none;"></div>
+                    <div id="chapterArea" class="border rounded p-2 mt-2 bg-light" style="display:none;">
+                        <div class="small text-muted mb-1">覆盖章节（勾选后 AI 生成只出这些章节的知识点——如期中只考前 5 章；不勾选 = 全部章节）</div>
+                        <div id="chapterList" class="row g-1"></div>
+                    </div>
                 </div>
                 <div class="row">
                     <div class="col-md-4 mb-3">
@@ -130,12 +134,42 @@
         }
     });
 
-    // ② 选择课程 → 即时显示该课程知识点数量与预览链接
+    // ② 选择课程 → 即时显示该课程知识点数量与预览链接 + 章节复选列表
     const courseSelect = document.getElementById('course_id');
     const kpInfo = document.getElementById('kpInfo');
+    const chapterArea = document.getElementById('chapterArea');
+    const chapterList = document.getElementById('chapterList');
+    const selectedChapters = new Set([{% if exam %}{% for ch in exam.chapters.all %}{{ ch.id }}{% if not forloop.last %},{% endif %}{% endfor %}{% endif %}]);
+
+    function escapeHtml(s) {
+        const div = document.createElement('div');
+        div.textContent = s || '';
+        return div.innerHTML;
+    }
+
+    function renderChapters(chapters) {
+        chapterList.innerHTML = '';
+        if (!chapters.length) {
+            chapterArea.style.display = 'none';
+            return;
+        }
+        chapters.forEach(ch => {
+            const col = document.createElement('div');
+            col.className = 'col-md-4 col-6 form-check';
+            col.innerHTML = `<input class="form-check-input" type="checkbox" name="chapters"
+                                     id="chapter-${ch.id}" value="${ch.id}"
+                                     ${selectedChapters.has(ch.id) ? 'checked' : ''}>
+                             <label class="form-check-label small" for="chapter-${ch.id}">
+                                 ${escapeHtml(ch.title)}（${ch.kp_count} 知识点）
+                             </label>`;
+            chapterList.appendChild(col);
+        });
+        chapterArea.style.display = 'block';
+    }
+
     courseSelect.addEventListener('change', async () => {
         const courseId = courseSelect.value;
-        if (!courseId) { kpInfo.style.display = 'none'; return; }
+        if (!courseId) { kpInfo.style.display = 'none'; chapterArea.style.display = 'none'; return; }
         try {
             const resp = await fetch(`/examination/api/exam-course-kp-info/?course_id=${courseId}`);
             const data = await resp.json();
@@ -149,8 +183,14 @@
                 kpInfo.innerHTML = '该课程暂无知识点——建议先在课程管理页「AI 提炼知识点」，AI 生成题目将按知识点出题。';
                 kpInfo.style.display = 'block';
             }
-        } catch (e) { kpInfo.style.display = 'none'; }
+            const chResp = await fetch(`/examination/api/exam-course-chapters/?course_id=${courseId}`);
+            const chData = await chResp.json();
+            renderChapters(chData.chapters || []);
+        } catch (e) { kpInfo.style.display = 'none'; chapterArea.style.display = 'none'; }
     });
+
+    // 编辑模式：进入页面即加载章节列表（课程已选时）
+    if (courseSelect.value) { courseSelect.dispatchEvent(new Event('change')); }
 
     // ③ 提交前即时校验（与服务端范围一致）
     function validateExamForm(event) {

@@ -77,6 +77,12 @@
                 {% if exam.course %}
                 <span class="badge bg-info ms-2" title="关联课程">{{ exam.course.title }}</span>
                 {% endif %}
+                {% if exam.chapters.all %}
+                <span class="badge bg-light text-dark border ms-2"
+                      title="覆盖章节：{% for ch in exam.chapters.all %}{{ ch.title }}&#10;{% endfor %}">
+                    覆盖 {{ exam.chapters.all|length }} 章
+                </span>
+                {% endif %}
                 <span class="badge {% if exam.is_published %}bg-success{% else %}bg-warning text-dark{% endif %} ms-2">
                     {{ exam.is_published|yesno:"已发布,草稿" }}
                 </span>
