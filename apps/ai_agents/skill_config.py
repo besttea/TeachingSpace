@@ -75,6 +75,16 @@ DEFAULTS = {
         'dedup_enabled': True,
         'dedup_threshold': 0.85,
     },
+    'prereq_suggestion': {
+        'temperature': 0.2,
+        'max_tokens': 1000,
+        'max_pairs': 12,   # suggested prerequisite pairs per course run
+        'min_kps': 2,      # fewer KPs → no suggestion (task error)
+    },
+    'question_quality': {
+        'temperature': 0.2,
+        'max_tokens': 700,
+    },
     # ---- cell-level generation (lesson editor AI toolbar) ----
     'text_generation': {
         'temperature': 0.5,

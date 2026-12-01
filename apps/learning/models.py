@@ -95,6 +95,13 @@ class KnowledgePoint(models.Model):
         related_name='knowledge_points_created')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # Prerequisite graph (plan v3 1.3): AI suggests pairs, the instructor
+    # confirms each one; cycle-free by validation at every write path
+    # (apply endpoint + edit view).
+    prerequisites = models.ManyToManyField(
+        'self', symmetrical=False, blank=True,
+        related_name='dependents',
+        help_text='先修知识点（AI 建议 + 教师确认，或手动设置）')
 
     class Meta:
         db_table = 'knowledge_points'
@@ -104,6 +111,29 @@ class KnowledgePoint(models.Model):
 
     def __str__(self):
         return f"{self.course.title} - {self.title}"
+
+
+def prereq_would_cycle(kp_id, prereq_id) -> bool:
+    """True when adding ``prereq_id`` as a prerequisite of ``kp_id`` would
+    close a cycle — i.e. ``kp_id`` is already (transitively) a prerequisite
+    of ``prereq_id``. Every prerequisite write path must call this first.
+    """
+    if kp_id == prereq_id:
+        return True
+    frontier = [prereq_id]
+    visited = set()
+    while frontier:
+        node = frontier.pop()
+        if node in visited:
+            continue
+        visited.add(node)
+        children = KnowledgePoint.objects.filter(pk=node).values_list(
+            'prerequisites', flat=True)
+        for child in children:
+            if child == kp_id:
+                return True
+            frontier.append(child)
+    return False
 
 
 class Lesson(models.Model):

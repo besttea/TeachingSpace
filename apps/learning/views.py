@@ -116,7 +116,9 @@ class CourseDetailView(DetailView):
             ).exists()
 
             if context['can_edit']:
-                kps = list(self.object.knowledge_points.select_related('chapter'))
+                kps = list(self.object.knowledge_points
+                           .select_related('chapter')
+                           .prefetch_related('prerequisites'))
                 context['knowledge_points'] = kps
                 coverage = _kp_coverage_matrix(kps)
                 context['kp_coverage'] = coverage
@@ -124,6 +126,32 @@ class CourseDetailView(DetailView):
                     {'kp': kp, 'coverage': coverage.get(kp.id, {})}
                     for kp in kps
                 ]
+
+            if context.get('is_enrolled'):
+                # T35: knowledge-point learning path — each KP with its
+                # mastery state and unmet prerequisites (which to learn first).
+                from apps.training.mastery import kp_mastery
+                mastery = {row['kp'].id: row
+                           for row in kp_mastery(user, self.object)}
+                path_rows = []
+                path_qs = (self.object.knowledge_points
+                           .select_related('chapter')
+                           .prefetch_related('prerequisites')
+                           .order_by('order', 'id'))
+                for kp in path_qs:
+                    prereqs = list(kp.prerequisites.all())
+                    unmet = [p for p in prereqs
+                             if mastery.get(p.id, {}).get('state') != '已掌握']
+                    path_rows.append({
+                        'kp': kp,
+                        'state': mastery.get(kp.id, {}).get('state', '未开始'),
+                        'prereqs': prereqs,
+                        'unmet': unmet,
+                        'blocked': bool(unmet),
+                    })
+                context['kp_path'] = path_rows
+                context['kp_path_has_blocked'] = any(
+                    r['blocked'] for r in path_rows)
 
             enrollment = None
             try:
@@ -1380,6 +1408,22 @@ def kp_update(request, pk):
                                      course=kp.course).first()
     kp.chapter = chapter or kp.chapter
 
+    # T35: manual prerequisite editing — same-course KPs only; self and
+    # cycle-forming edges are silently dropped (server never stores cycles).
+    if 'prerequisite_ids' in data:
+        from .models import prereq_would_cycle
+        ids = set()
+        for raw in data.get('prerequisite_ids') or []:
+            try:
+                ids.add(int(raw))
+            except (TypeError, ValueError):
+                continue
+        valid = set(KnowledgePoint.objects.filter(
+            pk__in=ids, course=kp.course).values_list('pk', flat=True))
+        valid.discard(kp.id)
+        valid = {p for p in valid if not prereq_would_cycle(kp.id, p)}
+        kp.prerequisites.set(valid)
+
     from django.db import IntegrityError
     try:
         kp.save()
@@ -1403,6 +1447,71 @@ def kp_delete(request, pk):
     title = kp.title
     kp.delete()
     return _kp_response_ok({'message': f'已删除知识点《{title}》'})
+
+
+# ---------------------------------------------------------------------------
+# Knowledge-point prerequisites (plan v3 1.3 — AI suggest + confirm)
+# ---------------------------------------------------------------------------
+
+
+@login_required
+@require_http_methods(["POST"])
+def course_prereq_suggest(request, pk):
+    """Queue AI prerequisite-pair suggestions for a course (async + polling)."""
+    course = get_object_or_404(Course, pk=pk)
+    if not _can_manage_course(request.user, course):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured():
+        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+
+    from celery import current_app
+    from .tasks import prereq_status, suggest_prereqs_task
+
+    suggest_prereqs_task.delay(course.id)
+    if current_app.conf.task_always_eager:
+        return JsonResponse({'queued': False, 'status': prereq_status(course.id)})
+    return JsonResponse({'queued': True})
+
+
+@login_required
+def course_prereq_status(request, pk):
+    course = get_object_or_404(Course, pk=pk)
+    if not _can_manage_course(request.user, course):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    from .tasks import prereq_status
+    return JsonResponse(prereq_status(course.id))
+
+
+@login_required
+@require_http_methods(["POST"])
+def course_prereq_apply(request, pk):
+    """Apply ONE suggested (or manual) prerequisite pair — the confirmed
+    write path; cycle-forming edges are rejected (never stored)."""
+    course = get_object_or_404(Course, pk=pk)
+    if not _can_manage_course(request.user, course):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    try:
+        data = json.loads(request.body or '{}')
+        kp_id = int(data.get('kp_id'))
+        prereq_id = int(data.get('prereq_id'))
+    except (TypeError, ValueError):
+        return JsonResponse({'error': '参数错误'}, status=400)
+
+    kp = KnowledgePoint.objects.filter(pk=kp_id, course=course).first()
+    prereq = KnowledgePoint.objects.filter(pk=prereq_id, course=course).first()
+    if kp is None or prereq is None:
+        return JsonResponse({'error': '知识点不存在或不属于本课程'}, status=400)
+
+    from .models import prereq_would_cycle
+    if prereq_would_cycle(kp_id, prereq_id):
+        return JsonResponse({'error': '该前置关系会形成循环依赖，已拒绝'}, status=400)
+    kp.prerequisites.add(prereq)
+    return _kp_response_ok({
+        'message': f'已设置前置：{prereq.title} → {kp.title}',
+    })
 
 
 # ---------------------------------------------------------------------------

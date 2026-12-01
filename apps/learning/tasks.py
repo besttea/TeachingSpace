@@ -343,6 +343,74 @@ def extract_knowledge_points_task(self, course_id: int):
                                  args=[course.slug]))
 
 
+def _prereq_status_key(course_id):
+    return f'prereq_status:{course_id}'
+
+
+def prereq_status(course_id) -> dict:
+    return cache.get(_prereq_status_key(course_id)) or {'status': 'none'}
+
+
+@shared_task(bind=True, max_retries=_MAX_RETRIES)
+def suggest_prereqs_task(self, course_id: int):
+    """AI-suggest prerequisite pairs among a course's knowledge points.
+
+    SUGGESTS ONLY (plan v3 1.3, 人工确认制): pairs are published to the
+    cache for instructor review; each pair is applied by a separate
+    confirmed POST (course_prereq_apply), which also rejects cycles.
+    """
+    from apps.learning.models import Course
+
+    course = Course.objects.filter(pk=course_id).first()
+    if course is None:
+        return
+
+    cache.set(_prereq_status_key(course_id), {'status': 'running'}, _STATUS_TTL)
+    try:
+        from apps.ai_agents.skills import PrereqSkill
+
+        kps = list(course.knowledge_points.select_related('chapter')
+                   .order_by('order', 'id'))
+        titles = {kp.id: kp.title for kp in kps}
+        pairs = PrereqSkill().run([
+            {'id': kp.id, 'title': kp.title, 'description': kp.description,
+             'chapter_title': kp.chapter.title if kp.chapter else ''}
+            for kp in kps])['pairs']
+
+        cache.set(_prereq_status_key(course_id), {
+            'status': 'done',
+            'pairs': [
+                {'after': a, 'after_title': titles.get(a, ''),
+                 'before': b, 'before_title': titles.get(b, '')}
+                for a, b in pairs
+            ],
+        }, _STATUS_TTL)
+        notify_task(course.instructor,
+                    f'课程「{course.title}」前置关系建议完成'
+                    f'（{len(pairs)} 对，待你确认）',
+                    link=reverse('learning:instructor-course-manage',
+                                 args=[course.slug]))
+    except Exception as e:
+        logger.warning('prereq suggestion attempt %s failed: %s',
+                       self.request.retries + 1, e)
+        if self.request.retries < self.max_retries and not self.request.is_eager:
+            cache.set(_prereq_status_key(course_id), {
+                'status': 'retrying',
+                'error': str(e)[:200],
+            }, _STATUS_TTL)
+            raise self.retry(exc=e, countdown=_retry_countdown(self.request.retries))
+        logger.exception('prereq suggestion failed for course %s after retries',
+                         course_id)
+        cache.set(_prereq_status_key(course_id), {
+            'status': 'error',
+            'error': str(e)[:200],
+        }, _STATUS_TTL)
+        notify_task(course.instructor,
+                    f'课程「{course.title}」前置关系建议失败：{str(e)[:120]}',
+                    link=reverse('learning:instructor-course-manage',
+                                 args=[course.slug]))
+
+
 def _cell_video_status_key(cell_id):
     return f'cell_video_status:{cell_id}'
 

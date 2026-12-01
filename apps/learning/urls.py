@@ -49,6 +49,9 @@ urlpatterns = [
     path('api/courses/<int:pk>/kp-add/', views.course_kp_add, name='course-kp-add'),
     path('api/knowledge-points/<int:pk>/update/', views.kp_update, name='kp-update'),
     path('api/knowledge-points/<int:pk>/delete/', views.kp_delete, name='kp-delete'),
+    path('api/courses/<int:pk>/prereq-suggest/', views.course_prereq_suggest, name='course-prereq-suggest'),
+    path('api/courses/<int:pk>/prereq-status/', views.course_prereq_status, name='course-prereq-status'),
+    path('api/courses/<int:pk>/prereq-apply/', views.course_prereq_apply, name='course-prereq-apply'),
 
     # Cell-level AI generation (lesson editor toolbar — four skills)
     path('api/cells/<int:pk>/ai-text/', views.cell_ai_text, name='cell-ai-text'),

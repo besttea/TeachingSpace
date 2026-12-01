@@ -404,6 +404,7 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
   - Export format preferences
 - `KnowledgePoint`: Course-scoped knowledge points (the indexed backbone for exercise/exam generation)
   - Course FK + optional chapter link, title/description/difficulty/order, unique per course
+  - `prerequisites` M2M self (T35): AI-suggested (PrereqSkill, planner role, suggest-only) + instructor-confirmed; all write paths guarded by `prereq_would_cycle` (cycles can never be stored); student course page renders the learning path with mastery states + unmet-prerequisite highlights
   - AI extraction via `extract_knowledge_points_task` (grounding chain: lesson cells → ClassLib → autonomous), instructor-reviewed CRUD in the course manage page
   - `Exercise.knowledge_points` / `Question.knowledge_points` M2M + `Exam.course` FK; ExamSkill distributes questions across KPs distinct-first (mechanical dedup)
 - `Cell`: Individual content cells within lessons (Jupyter-style)
