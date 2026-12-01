@@ -9,7 +9,7 @@ from unittest import mock
 
 from django.test import TestCase
 
-from apps.accounts.models import User
+from apps.accounts.models import Notification, User
 from .models import Chapter, Course, Lesson
 from .tasks import (
     course_design_status, design_course_outline_task,
@@ -68,6 +68,12 @@ class LessonGenTaskTests(TestCase):
         self.assertEqual(self.lesson.cells.count(), 2)
         cell_types = sorted(self.lesson.cells.values_list('cell_type', flat=True))
         self.assertEqual(cell_types, ['code', 'text'])
+        # T40: completion notification for the course instructor
+        notes = Notification.objects.filter(user=self.instructor)
+        self.assertEqual(notes.count(), 1)
+        self.assertIn('单元1', notes[0].message)
+        self.assertIn(f'/lessons/{self.lesson.id}/edit/', notes[0].link)
+        self.assertFalse(notes[0].is_read)
 
     @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value=[])
     @mock.patch('apps.ai_agents.learning_agent.LearningAgent')
@@ -78,6 +84,11 @@ class LessonGenTaskTests(TestCase):
         self.assertEqual(status['status'], 'error')
         self.assertIn('boom', status['error'])
         self.assertEqual(self.lesson.cells.count(), 0)
+        # T40: failure is notified too — instructors must not miss a
+        # failed generation (they are no longer on the polling page)
+        notes = Notification.objects.filter(user=self.instructor)
+        self.assertEqual(notes.count(), 1)
+        self.assertIn('失败', notes[0].message)
 
 
 class CourseDesignTaskTests(TestCase):

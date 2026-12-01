@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+
+{% block title %}错题本{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3 class="mb-0"><i class="bi bi-journal-x"></i> 错题本</h3>
+        <span class="text-muted">{{ active_count }} 道待攻克{% if archived_count %} · {{ archived_count }} 道已掌握{% endif %}</span>
+    </div>
+
+    {% if not groups %}
+    <div class="text-muted py-5 text-center">
+        <i class="bi bi-emoji-sunglasses fs-1 d-block mb-2"></i>
+        错题本空空如也——练习失败的提交和考试错题会自动收集到这里。
+    </div>
+    {% endif %}
+
+    {% for group in groups %}
+    <div class="card mb-3">
+        <div class="card-header bg-light">
+            {% if group.course %}
+            <a href="{% url 'learning:course-detail' group.course.slug %}" class="text-decoration-none">
+                <i class="bi bi-book"></i> {{ group.course.title }}
+            </a>
+            {% else %}
+            <i class="bi bi-folder"></i> 独立练习
+            {% endif %}
+        </div>
+        <div class="card-body py-2">
+            {% for kp_group in group.kp_groups %}
+            <div class="mt-2 mb-1">
+                <span class="badge bg-primary">{{ kp_group.kp.title|default:"未绑定知识点" }}</span>
+                {% if kp_group.kp and kp_group.kp.chapter %}
+                <span class="small text-muted">{{ kp_group.kp.chapter.title }}</span>
+                {% endif %}
+            </div>
+            <ul class="list-group mb-2">
+                {% for item in kp_group.items %}
+                <li class="list-group-item d-flex justify-content-between align-items-start py-2">
+                    <div class="me-2">
+                        {% if item.kind == 'exercise' %}
+                        <a href="{% url 'training:exercise-detail' item.exercise.slug %}" class="text-decoration-none">
+                            <i class="bi bi-code-slash"></i> {{ item.exercise.title }}
+                        </a>
+                        <span class="badge bg-secondary ms-1">{{ item.submission.get_status_display }}</span>
+                        {% else %}
+                        <a href="{% url 'examination:exam-results' item.attempt_id %}" class="text-decoration-none">
+                            <i class="bi bi-clipboard-x"></i> {{ item.exam.title }}
+                        </a>
+                        <div class="small text-muted">{{ item.question.text|truncatechars:80 }}</div>
+                        {% endif %}
+                        <div class="small text-muted mt-1">{{ item.when|date:"Y-m-d H:i" }}</div>
+                    </div>
+                    <div class="d-flex flex-column align-items-end gap-1">
+                        {% if item.kind == 'exercise' %}
+                        <a href="{% url 'training:exercise-detail' item.exercise.slug %}"
+                           class="btn btn-sm btn-outline-primary">去练习</a>
+                        {% else %}
+                        <a href="{% url 'examination:exam-results' item.attempt_id %}"
+                           class="btn btn-sm btn-outline-primary">看解析</a>
+                        {% endif %}
+                        <form method="post" action="{% url 'training:wrong-book-toggle' %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="key" value="{{ item.key }}">
+                            <button type="submit" class="btn btn-sm btn-link p-0">已掌握 ✓</button>
+                        </form>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+
+    {% if archived %}
+    <details class="mb-4">
+        <summary class="text-muted">已掌握（{{ archived_count }} 道，点击展开）</summary>
+        <ul class="list-group mt-2">
+            {% for item in archived %}
+            <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                <div>
+                    {% if item.kind == 'exercise' %}
+                    <i class="bi bi-code-slash"></i> {{ item.exercise.title }}
+                    {% else %}
+                    <i class="bi bi-clipboard-x"></i> {{ item.exam.title }}：
+                    <span class="small text-muted">{{ item.question.text|truncatechars:60 }}</span>
+                    {% endif %}
+                </div>
+                <form method="post" action="{% url 'training:wrong-book-toggle' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="key" value="{{ item.key }}">
+                    <button type="submit" class="btn btn-sm btn-link">恢复</button>
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+    </details>
+    {% endif %}
+</div>
+{% endblock %}

@@ -102,6 +102,13 @@
                     <li class="nav-item">
                         <a class="nav-link" href="{% url 'training:exercise-list' %}">Exercises</a>
                     </li>
+                    {% if user.is_authenticated and user.user_type == 'student' %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="{% url 'training:wrong-book' %}">
+                            <i class="bi bi-journal-x"></i> 错题本
+                        </a>
+                    </li>
+                    {% endif %}
                     <li class="nav-item">
                         <a class="nav-link" href="{% url 'examination:exam-list' %}">Exams</a>
                         {% if user.is_authenticated and user.user_type == 'instructor' or user.is_staff %}
@@ -118,6 +125,17 @@
                 </ul>
                 <ul class="navbar-nav">
                     {% if user.is_authenticated %}
+                        <li class="nav-item">
+                            <a class="nav-link position-relative" href="{% url 'accounts:notifications' %}"
+                               title="通知">
+                                <i class="bi bi-bell"></i>
+                                {% if unread_notifications %}
+                                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                                    {{ unread_notifications }}
+                                </span>
+                                {% endif %}
+                            </a>
+                        </li>
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button"
                                data-bs-toggle="dropdown" aria-expanded="false">

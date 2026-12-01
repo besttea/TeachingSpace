@@ -3,8 +3,11 @@
 import logging
 
 from django.core.cache import cache
+from django.urls import reverse
 
 from celery import shared_task
+
+from apps.core.notifications import notify_task
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +119,11 @@ def design_course_outline_task(self, course_id: int, chapter_count: int = 3,
             'lessons': lessons_created,
             'grounded': bool(source_material),
         }, _STATUS_TTL)
+        notify_task(course.instructor,
+                    f'课程「{course.title}」AI 大纲生成完成'
+                    f'（{chapters_created} 章 / {lessons_created} 单元）',
+                    link=reverse('learning:instructor-course-outline',
+                                 args=[course.slug]))
     except Exception as e:
         logger.warning('course design attempt %s failed: %s', self.request.retries + 1, e)
         # Eager mode has no broker: a retry would just propagate the Retry
@@ -131,6 +139,10 @@ def design_course_outline_task(self, course_id: int, chapter_count: int = 3,
             'status': 'error',
             'error': str(e)[:200],
         }, _STATUS_TTL)
+        notify_task(course.instructor,
+                    f'课程「{course.title}」AI 大纲生成失败：{str(e)[:120]}',
+                    link=reverse('learning:instructor-course-outline',
+                                 args=[course.slug]))
 
 
 @shared_task(bind=True, max_retries=_MAX_RETRIES)
@@ -188,6 +200,9 @@ def generate_lesson_cells_task(self, lesson_id: int):
             'cell_count': len(cells),
             'grounded': bool(source_material),
         }, _STATUS_TTL)
+        notify_task(lesson.chapter.course.instructor,
+                    f'课程单元「{lesson.title}」AI 生成完成（{len(cells)} 个单元格）',
+                    link=reverse('learning:lesson-edit', args=[lesson.id]))
     except Exception as e:
         logger.warning('lesson generation attempt %s failed: %s', self.request.retries + 1, e)
         # Eager mode has no broker: a retry would just propagate the Retry
@@ -203,6 +218,9 @@ def generate_lesson_cells_task(self, lesson_id: int):
             'status': 'error',
             'error': str(e)[:200],
         }, _STATUS_TTL)
+        notify_task(lesson.chapter.course.instructor,
+                    f'课程单元「{lesson.title}」AI 生成失败：{str(e)[:120]}',
+                    link=reverse('learning:lesson-edit', args=[lesson.id]))
 
 
 @shared_task(bind=True, max_retries=_MAX_RETRIES)
@@ -297,6 +315,11 @@ def extract_knowledge_points_task(self, course_id: int):
             'chapters_processed': processed,
             'duplicates_skipped': duplicates,
         }, _STATUS_TTL)
+        notify_task(course.instructor,
+                    f'课程「{course.title}」知识点提炼完成'
+                    f'（新增 {created}，跳过重复 {duplicates}）',
+                    link=reverse('learning:instructor-course-manage',
+                                 args=[course.slug]))
     except Exception as e:
         logger.warning('kp extraction attempt %s failed: %s',
                        self.request.retries + 1, e)
@@ -314,6 +337,10 @@ def extract_knowledge_points_task(self, course_id: int):
             'status': 'error',
             'error': str(e)[:200],
         }, _STATUS_TTL)
+        notify_task(course.instructor,
+                    f'课程「{course.title}」知识点提炼失败：{str(e)[:120]}',
+                    link=reverse('learning:instructor-course-manage',
+                                 args=[course.slug]))
 
 
 def _cell_video_status_key(cell_id):
@@ -370,6 +397,10 @@ def generate_cell_video_task(self, cell_id: int, topic: str):
                 'duration_ms': result.get('duration_ms'),
                 'source_type': 'doubao_seedance',
             }, _STATUS_TTL)
+            notify_task(cell.lesson.chapter.course.instructor,
+                        f'视频「{topic[:40]}」生成完成（豆包 Seedance）',
+                        link=reverse('learning:lesson-edit',
+                                     args=[cell.lesson.id]))
             return
 
         script = result.get('script', '')
@@ -406,6 +437,9 @@ def generate_cell_video_task(self, cell_id: int, topic: str):
             'duration_ms': rendered.get('duration_ms'),
             'source_type': 'manim_generated',
         }, _STATUS_TTL)
+        notify_task(cell.lesson.chapter.course.instructor,
+                    f'视频「{topic[:40]}」生成完成（Manim 动画）',
+                    link=reverse('learning:lesson-edit', args=[cell.lesson.id]))
     except Exception as e:
         logger.warning('cell video attempt %s failed: %s',
                        self.request.retries + 1, e)
@@ -420,3 +454,6 @@ def generate_cell_video_task(self, cell_id: int, topic: str):
             'status': 'error',
             'error': str(e)[:200],
         }, _STATUS_TTL)
+        notify_task(cell.lesson.chapter.course.instructor,
+                    f'视频「{topic[:40]}」生成失败：{str(e)[:120]}',
+                    link=reverse('learning:lesson-edit', args=[cell.lesson.id]))

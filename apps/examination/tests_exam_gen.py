@@ -7,7 +7,7 @@ from unittest import mock
 from django.test import TestCase
 from django.urls import reverse
 
-from apps.accounts.models import User
+from apps.accounts.models import Notification, User
 from .exam_assembly import save_generated_questions
 from .models import (
     CodeQuestion, EssayQuestion, Exam, MultipleChoiceQuestion, Question,
@@ -159,6 +159,12 @@ class ExamAIGenerateTests(TestCase):
         self.assertEqual(TrueFalseQuestion.objects.count(), 1)
         self.assertEqual(CodeQuestion.objects.count(), 1)
         self.assertEqual(EssayQuestion.objects.count(), 1)
+        # T40: completion notification for the exam creator
+        notes = Notification.objects.filter(user=self.instructor)
+        self.assertEqual(notes.count(), 1)
+        self.assertIn('AI 卷', notes[0].message)
+        self.assertEqual(notes[0].link,
+                         reverse('examination:exam-review', args=[self.exam.id]))
 
     @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
     @mock.patch('apps.ai_agents.skills.ExamSkill')
@@ -171,6 +177,8 @@ class ExamAIGenerateTests(TestCase):
         self.assertEqual(body['status']['status'], 'error')
         self.assertIn('boom', body['status']['error'])
         self.assertEqual(self.exam.questions.count(), 0)
+        self.assertIn('失败', Notification.objects.filter(
+            user=self.instructor).values_list('message', flat=True).first() or '')
 
     def test_status_endpoint_permission(self):
         student = _make_user('student', 'student')

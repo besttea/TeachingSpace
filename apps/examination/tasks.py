@@ -9,6 +9,9 @@ import logging
 
 from celery import shared_task
 from django.core.cache import cache
+from django.urls import reverse
+
+from apps.core.notifications import notify_task
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +75,10 @@ def generate_exam_questions_task(self, exam_id: int, count: int = 10,
             'status': 'done',
             **summary,
         }, _STATUS_TTL)
+        notify_task(exam.created_by,
+                    f'考试「{exam.title}」AI 题目生成完成'
+                    f'（新增 {summary.get("saved", 0)} 题）',
+                    link=reverse('examination:exam-review', args=[exam.id]))
     except Exception as e:
         logger.warning('exam generation attempt %s failed: %s',
                        self.request.retries + 1, e)
@@ -88,3 +95,6 @@ def generate_exam_questions_task(self, exam_id: int, count: int = 10,
             'status': 'error',
             'error': str(e)[:200],
         }, _STATUS_TTL)
+        notify_task(exam.created_by,
+                    f'考试「{exam.title}」AI 题目生成失败：{str(e)[:120]}',
+                    link=reverse('examination:exam-review', args=[exam.id]))

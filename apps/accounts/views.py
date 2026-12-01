@@ -631,3 +631,27 @@ def settings_view(request):
             getattr(settings, 'AI_COST_LIMIT_DAILY', 50.0))
 
     return render(request, 'accounts/settings.html', context)
+
+
+@login_required
+def notifications_view(request):
+    """Notification list (OPTIMIZATION_PLAN T40) — own notifications only."""
+    from .models import Notification
+    from django.core.paginator import Paginator
+
+    items = Notification.objects.filter(user=request.user)
+    paginator = Paginator(items, 20)
+    page_obj = paginator.get_page(request.GET.get('page', 1))
+    return render(request, 'accounts/notifications.html', {
+        'page_obj': page_obj,
+    })
+
+
+@login_required
+@require_http_methods(["POST"])
+def notifications_mark_read(request):
+    """Mark all of the current user's notifications read (bell badge clears)."""
+    from .models import Notification
+
+    Notification.objects.filter(user=request.user, is_read=False).update(is_read=True)
+    return redirect('accounts:notifications')

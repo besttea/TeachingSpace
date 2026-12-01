@@ -392,6 +392,7 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
 ### Accounts App
 - `User`: Custom user model with user_type (student/instructor/admin)
 - `StudentProfile`: Extended profile with points, experience level, streak tracking
+- `Notification`: Lightweight in-app notifications (T40) — async AI tasks write on completion/failure (`apps/core/notifications.py` is the single write path); navbar bell badge + list page + mark-read
 
 ### Learning App (✅ Implemented)
 - `Course`: Course container with difficulty levels
@@ -533,7 +534,9 @@ Create a `.env` file based on `.env.example`:
   - ✅ Training agent (exercise generation with function-based test cases + hints, wired to `generate_exercises`)
   - ✅ Examination agent (question generation wired to `generate_exam` command AND the instructor web flow — `exam_create` form + per-exam「AI 生成题目」async button on the manage page, shared `exam_assembly.save_generated_questions`; drafts only; essay answers AI-graded on exam submit when an API key is configured, else `needs_review`)
   - ✅ Custom API base URL support
-  - ✅ 363 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, view/command coverage for examination/training/learning) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
+  - ✅ **学生侧闭环（v3）**: 知识点掌握度 + 薄弱一键练（training/mastery.py）+ 错题本（training/wrong_book.py：练习最新未通过 + 考试错题自动收集、课程→知识点分组、「已掌握」归档存 User.preferences、去练习/看解析/恢复）
+  - ✅ **站内通知（v3 T40）**: Notification 模型（accounts）+ apps/core/notifications.py 唯一写入口；五个 AI 异步任务完成/失败写通知带跳转链接；导航栏铃铛未读徽标 + 通知列表页 + 全部已读
+  - ✅ 547 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, view/command coverage for examination/training/learning, notifications, wrong-book) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
 
 **In Progress/Pending:**
 - ⏳ Frontend templates refinement

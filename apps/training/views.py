@@ -659,3 +659,34 @@ def my_progress(request):
     }
 
     return render(request, 'training/progress.html', context)
+
+
+@login_required
+def wrong_book_view(request):
+    """Student wrong-question book (plan v3 2.3): failed exercise
+    submissions + wrong exam answers, grouped by course → knowledge point,
+    with archive (标记已掌握) and redo/review links."""
+    from .wrong_book import wrong_book
+
+    return render(request, 'training/wrong_book.html', wrong_book(request.user))
+
+
+@login_required
+@require_http_methods(["POST"])
+def wrong_book_toggle(request):
+    """Archive / restore one wrong-book item ('ex:<id>' / 'ans:<id>').
+
+    Ownership is verified: the item must belong to the requesting student,
+    otherwise 404 (never reveal whether the key exists for someone else).
+    """
+    from .wrong_book import archived_keys, own_item_key, set_archived
+
+    key = (request.POST.get('key') or '').strip()
+    if not (key.startswith('ex:') or key.startswith('ans:')):
+        return JsonResponse({'error': '参数错误'}, status=400)
+    if not own_item_key(request.user, key):
+        return JsonResponse({'error': '条目不存在'}, status=404)
+
+    now_archived = key not in archived_keys(request.user)
+    set_archived(request.user, key, archived=now_archived)
+    return JsonResponse({'success': True, 'archived': now_archived})

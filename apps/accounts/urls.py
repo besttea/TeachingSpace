@@ -13,4 +13,9 @@ urlpatterns = [
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('profile/', views.profile_view, name='profile'),
     path('settings/', views.settings_view, name='settings'),
+
+    # In-app notifications (T40)
+    path('notifications/', views.notifications_view, name='notifications'),
+    path('notifications/mark-read/', views.notifications_mark_read,
+         name='notifications-mark-read'),
 ]

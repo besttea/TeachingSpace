@@ -181,3 +181,87 @@ class DashboardActivityTests(TestCase):
         self.assertContains(response, '学习日历')
         content = response.content.decode()
         self.assertIn('次活动', content)
+
+
+class NotificationTests(TestCase):
+    """OPTIMIZATION_PLAN T40: in-app notifications — helper, list page,
+    mark-read flow, cross-user isolation."""
+
+    def setUp(self):
+        self.teacher = User.objects.create_user(
+            username='notif_teacher', email='nt@example.com',
+            password='StrongPass123!', user_type='instructor')
+        self.other = User.objects.create_user(
+            username='notif_other', email='no@example.com',
+            password='StrongPass123!', user_type='instructor')
+
+    def test_notify_creates_and_truncates(self):
+        from apps.core.notifications import notify, notify_task
+        n = notify(self.teacher, 'x' * 400, link='/some/where')
+        self.assertEqual(self.teacher.notifications.count(), 1)
+        self.assertEqual(len(n.message), 300)
+        self.assertEqual(n.link, '/some/where')
+        self.assertFalse(n.is_read)
+        self.assertEqual(n.ntype, 'generation')
+        # None recipient is a no-op, never a raise
+        self.assertIsNone(notify_task(None, 'no recipient'))
+        self.assertEqual(self.teacher.notifications.count(), 1)
+
+    def test_list_page_shows_only_own(self):
+        from apps.core.notifications import notify
+        notify(self.teacher, '教师的消息')
+        notify(self.other, '别人的消息')
+        self.client.force_login(self.teacher)
+        response = self.client.get(reverse('accounts:notifications'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '教师的消息')
+        self.assertNotContains(response, '别人的消息')
+
+    def test_mark_read_clears_own_only(self):
+        from apps.core.notifications import notify
+        notify(self.teacher, 'A')
+        notify(self.teacher, 'B')
+        notify(self.other, 'C')
+        self.client.force_login(self.teacher)
+        response = self.client.post(
+            reverse('accounts:notifications-mark-read'))
+        self.assertRedirects(response, reverse('accounts:notifications'))
+        self.assertEqual(
+            self.teacher.notifications.filter(is_read=False).count(), 0)
+        # the other user's notification is untouched
+        self.assertEqual(
+            self.other.notifications.filter(is_read=False).count(), 1)
+
+    def test_anonymous_redirected(self):
+        response = self.client.get(reverse('accounts:notifications'))
+        self.assertEqual(response.status_code, 302)
+
+    def test_unread_context_processor(self):
+        from apps.accounts.context_processors import unread_notifications
+        from apps.core.notifications import notify
+        notify(self.teacher, 'A')
+        notify(self.teacher, 'B')
+
+        class _Req:
+            pass
+        req = _Req()
+        req.user = self.teacher
+        self.assertEqual(unread_notifications(req)['unread_notifications'], 2)
+        req.user = self.other
+        self.assertEqual(unread_notifications(req)['unread_notifications'], 0)
+
+        anon = _Req()
+        anon.user = None
+        self.assertEqual(unread_notifications(anon)['unread_notifications'], 0)
+
+    def test_bell_badge_renders_on_page(self):
+        from apps.core.notifications import notify
+        notify(self.teacher, '铃声测试')
+        self.client.force_login(self.teacher)
+        response = self.client.get(reverse('accounts:dashboard'))
+        content = response.content.decode()
+        # bell link always present for authenticated users…
+        self.assertIn(reverse('accounts:notifications'), content)
+        # …and the unread badge shows when notifications are pending
+        self.assertIn('rounded-pill bg-danger', content)
+        self.assertRegex(content, r'>\s*1\s*</span>')

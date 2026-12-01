@@ -23,5 +23,7 @@ urlpatterns = [
 
     # Progress
     path('my-progress/', views.my_progress, name='my-progress'),
+    path('wrong-book/', views.wrong_book_view, name='wrong-book'),
+    path('api/wrong-book/toggle/', views.wrong_book_toggle, name='wrong-book-toggle'),
     path('leaderboard/', views.leaderboard, name='leaderboard'),
 ]

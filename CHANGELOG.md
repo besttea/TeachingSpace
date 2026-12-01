@@ -5,6 +5,18 @@ All notable changes to the Python Learning Platform will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.5] - 2026-12-01
+
+### Added (生成完成站内通知 — T40)
+- **`Notification` 模型**（accounts 0003：user/ntype/message/link/is_read/created）+ `apps/core/notifications.py` 唯一写入口（`notify`/`notify_task`，best-effort 永不抛异常）
+- **五个 AI 异步任务接入**：课程大纲、课程单元、知识点提炼、整卷生成、视频单元格——**完成与失败都写通知**（失败通知让教师不再错过生成失败），每条带跳转链接（大纲页/单元编辑器/课程管理/考试评阅）
+- **导航栏铃铛**：未读徽标（context processor，索引查询）+ 通知列表页（分页、仅本人可见）+「全部标为已读」；教师离开轮询页也能在铃铛里看到生成结果
+
+### Added (学生错题本 — T39)
+- **自动收集**（`apps/training/wrong_book.py` 纯查询层，无新模型）：练习**最新一次提交未通过**（后做对自动移出错题本）+ 已交卷考试中**判错的作答**（未评分简答题不收集——无法判定对错），按**课程 → 知识点**分组（未绑定知识点的归入独立组）
+- **错题本页**：导航栏学生专属「错题本」入口；每条错题带「去练习」（跳练习详情）或「看解析」（跳考试结果页）、时间与状态徽标；「已掌握 ✓」归档后折叠显示，可一键恢复
+- **归档存储**：`User.preferences['wrong_book_archived']`（免迁移）；归档端点带**归属校验**（外键 key 404，不泄露他人条目存在性）
+
 ## [1.4.4] - 2026-12-01
 
 ### Added (ClassLib PPT 课件接入 AI 素材链)
