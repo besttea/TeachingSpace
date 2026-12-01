@@ -5,7 +5,8 @@
 {% block content %}
 <div class="container py-4" style="max-width: 720px;">
     <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2><i class="bi bi-plus-square"></i> 新建考试</h2>
+        <h2><i class="bi {% if exam %}pencil-square{% else %}plus-square{% endif %}"></i>
+            {% if exam %}编辑考试{% else %}新建考试{% endif %}</h2>
         <a href="{% url 'examination:exam-manage' %}" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left"></i> 返回考试管理
         </a>
@@ -18,7 +19,8 @@
                 <div class="mb-3">
                     <label class="form-label" for="title">考试标题 <span class="text-danger">*</span></label>
                     <input type="text" class="form-control" id="title" name="title"
-                           placeholder="例如：Python 基础期中考试" maxlength="200" required>
+                           placeholder="例如：Python 基础期中考试" maxlength="200" required
+                           value="{{ exam.title|default:'' }}">
                     <div class="form-check form-switch mt-1">
                         <input class="form-check-input" type="checkbox" id="autoDescribe" checked>
                         <label class="form-check-label small text-muted" for="autoDescribe">
@@ -29,7 +31,7 @@
                 <div class="mb-3">
                     <label class="form-label" for="description">考试说明</label>
                     <textarea class="form-control" id="description" name="description" rows="2"
-                              placeholder="对学生的考试说明（可选）"></textarea>
+                              placeholder="对学生的考试说明（可选）">{{ exam.description|default:'' }}</textarea>
                     <div class="form-text small" id="describeStatus"></div>
                 </div>
                 <div class="mb-3">
@@ -37,7 +39,7 @@
                     <select class="form-select" id="course_id" name="course_id">
                         <option value="">不关联课程（按主题自主出题）</option>
                         {% for c in courses %}
-                        <option value="{{ c.id }}">{{ c.title }}</option>
+                        <option value="{{ c.id }}" {% if exam.course_id == c.id %}selected{% endif %}>{{ c.title }}</option>
                         {% endfor %}
                     </select>
                     <div class="form-text">
@@ -50,29 +52,31 @@
                     <div class="col-md-4 mb-3">
                         <label class="form-label" for="duration_minutes">时长（分钟）</label>
                         <input type="number" class="form-control" id="duration_minutes"
-                               name="duration_minutes" value="60" min="1" max="600" required>
+                               name="duration_minutes" value="{{ exam.duration_minutes|default:60 }}" min="1" max="600" required>
                     </div>
                     <div class="col-md-4 mb-3">
                         <label class="form-label" for="passing_score">通过线（0-100 分）</label>
                         <input type="number" class="form-control" id="passing_score"
-                               name="passing_score" value="60" min="0" max="100" required>
+                               name="passing_score" value="{{ exam.passing_score|default:60 }}" min="0" max="100" required>
                     </div>
                     <div class="col-md-4 mb-3">
                         <label class="form-label" for="max_attempts">最大尝试次数</label>
                         <input type="number" class="form-control" id="max_attempts"
-                               name="max_attempts" value="3" min="1" max="20" required>
+                               name="max_attempts" value="{{ exam.max_attempts|default:3 }}" min="1" max="20" required>
                     </div>
                 </div>
                 <div class="form-check mb-2">
                     <input class="form-check-input" type="checkbox" id="show_results_immediately"
-                           name="show_results_immediately" checked>
+                           name="show_results_immediately"
+                           {% if exam %} {% if exam.show_results_immediately %}checked{% endif %} {% else %}checked{% endif %}>
                     <label class="form-check-label" for="show_results_immediately">
                         交卷后立即展示答案与解析
                     </label>
                 </div>
                 <div class="form-check mb-3">
                     <input class="form-check-input" type="checkbox" id="randomize_questions"
-                           name="randomize_questions" checked>
+                           name="randomize_questions"
+                           {% if exam %} {% if exam.randomize_questions %}checked{% endif %} {% else %}checked{% endif %}>
                     <label class="form-check-label" for="randomize_questions">
                         题目顺序随机（每次尝试固定种子）
                     </label>
@@ -84,7 +88,7 @@
                 </div>
                 <div class="d-flex gap-2">
                     <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-check-lg"></i> 创建（草稿）
+                        <i class="bi bi-check-lg"></i> {% if exam %}保存修改{% else %}创建（草稿）{% endif %}
                     </button>
                     <a href="{% url 'examination:exam-manage' %}" class="btn btn-outline-secondary">取消</a>
                 </div>

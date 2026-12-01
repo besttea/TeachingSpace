@@ -649,6 +649,78 @@ def exam_create(request):
 
 
 @login_required
+def exam_edit(request, pk):
+    """Edit exam metadata (title/description/duration/passing/attempts/
+    toggles/course) — drafts only. A published exam must be taken offline
+    first: editing a live exam would invalidate in-progress attempts.
+
+    User-reported: 生成后的草稿没有修改入口——题目可改但考试本身不可改。
+    """
+    exam = get_object_or_404(Exam, pk=pk)
+    if not (request.user == exam.created_by or request.user.is_staff):
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+
+    if exam.is_published:
+        messages.error(request, '已发布的考试不能直接编辑——请先「下线」为草稿再修改。')
+        return redirect('examination:exam-manage')
+
+    if request.method == 'POST':
+        title = (request.POST.get('title') or '').strip()
+        description = (request.POST.get('description') or '').strip()
+        try:
+            duration = int(request.POST.get('duration_minutes', exam.duration_minutes))
+            passing = int(request.POST.get('passing_score', exam.passing_score))
+            attempts = int(request.POST.get('max_attempts', exam.max_attempts))
+        except (TypeError, ValueError):
+            duration = passing = attempts = 0
+
+        course = None
+        try:
+            course_id = int(request.POST.get('course_id') or 0)
+        except (TypeError, ValueError):
+            course_id = 0
+        if course_id:
+            qs = Course.objects.all() if request.user.is_staff else \
+                Course.objects.filter(instructor=request.user)
+            course = qs.filter(pk=course_id).first()
+
+        errors = []
+        if not title:
+            errors.append('标题不能为空')
+        if not (1 <= duration <= 600):
+            errors.append('时长需在 1-600 分钟之间')
+        if not (0 <= passing <= 100):
+            errors.append('通过线需在 0-100 之间')
+        if not (1 <= attempts <= 20):
+            errors.append('最大尝试次数需在 1-20 之间')
+        if errors:
+            for error in errors:
+                messages.error(request, error)
+            return redirect('examination:exam-edit', pk=exam.pk)
+
+        exam.title = title
+        exam.description = description
+        exam.duration_minutes = duration
+        exam.passing_score = passing
+        exam.max_attempts = attempts
+        exam.show_results_immediately = (
+            request.POST.get('show_results_immediately') == 'on')
+        exam.randomize_questions = (
+            request.POST.get('randomize_questions') == 'on')
+        if course is not None or not course_id:
+            exam.course = course
+        exam.save()
+        messages.success(request, f'考试《{exam.title}》已保存修改')
+        return redirect('examination:exam-manage')
+
+    courses = Course.objects.all() if request.user.is_staff else \
+        Course.objects.filter(instructor=request.user)
+    return render(request, 'examination/exam_form.html',
+                  {'courses': courses, 'exam': exam})
+
+
+@login_required
 @require_http_methods(["POST"])
 @rate_limit('exam_ai_generate', limit=20, window_seconds=3600)
 def exam_ai_generate(request, pk):
