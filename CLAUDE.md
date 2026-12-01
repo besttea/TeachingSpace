@@ -181,10 +181,13 @@ Planned (not yet implemented): `generate_video_script`, `render_manim_video`, `b
 ### Notebook & Video Commands
 
 ```bash
-# Parse a ClassLib notebook into an AI-friendly digest (shared notebook parser)
+# Parse a ClassLib notebook into an AI-friendly digest (shared material parser)
 python apps/core/notebook_parser.py "ClassLib/Python基础程序设计/第一课_基本数据结构.ipynb"
 # Full structured JSON / section-grouped / learning-app Cell payloads
 python apps/core/notebook_parser.py "ClassLib/Python基础程序设计/第一课_基本数据结构.ipynb" --format json|sections|cells
+# PPT 课件同样可解析——先一次性转出文本伴侣文件（Windows + PowerPoint，幂等）：
+powershell -File scripts/convert_classlib_ppts.ps1
+python apps/core/notebook_parser.py "ClassLib/钢结构/01.ppt.slides.txt" --format digest
 
 # Export notebook to various formats
 python manage.py export_notebook --lesson-id 1 --format json --settings=config.settings.development
@@ -252,7 +255,10 @@ python manage.py optimize_cell_images --settings=config.settings.development
 - Frontend renders kernel outputs with textContent / DOMPurify only (no raw innerHTML of kernel text).
 
 ### Notebook Material Parsing (ClassLib → content)
-- **Shared parser**: `apps/core/notebook_parser.py` (pure stdlib, no Django dependency) is the single source of truth for parsing `ClassLib/<category>/*.ipynb` materials (category directories, scanned recursively). Both management commands and the Claude Code skill `.claude/skills/notebook-reader/` use it.
+
+- **Shared parser**: `apps/core/notebook_parser.py` (pure stdlib, no Django dependency) is the single source of truth for parsing ClassLib materials (category directories, scanned recursively). Both management commands and the Claude Code skill `.claude/skills/notebook-reader/` use it.
+- **Two material kinds**: `.ipynb` notebooks (original path) and PowerPoint-derived `.ppt.slides.txt` companions (`parse_slides_txt`; produced once by `scripts/convert_classlib_ppts.ps1` via PowerPoint COM, idempotent, UTF-8 BOM script). A `<课件>.ppt` next to its `<课件>.ppt.slides.txt` is a first-class material: chat tools can list/read/ground it, the course-create form's 素材来源 dropdown lists it, and `find_related_sections` accepts it as a pinned source; a PPT without a companion stays invisible.
+- Grounding matching: section-title overlap first (5/3/2 points), then a conservative body fallback (exact query in body +2, all tokens in body +1) so slide decks whose first line is a chapter banner still ground correctly.
 - Conventions it understands: `第X章` chapter headings (Chinese numerals OK), `X.Y 标题` lesson sections, `X.Y.Z` subsections; noise cells (LaTeX symbol tables, pasted README pages, `!pip` cells, TOC links, empty cells) are flagged and excluded from AI-generated content.
 - Management commands `import_notebook` (splits into lessons at X.Y headings) and `load_notebook_data` (single lesson) share it; both are idempotent (re-run clears and rebuilds cells) and never create users with hardcoded passwords.
 - **In-app AI tool use**: the chat assistant (`apps/chat/ai_service.py`) calls the parser through Anthropic tool-use tools defined in `apps/chat/notebook_tools.py` (`list_notebooks` / `get_notebook_digest` / `get_notebook_section`). Tools are safe server-side functions (filename whitelist, size caps, noise filtering); the model only picks tool + arguments. AI agents reuse this layer when wired up.

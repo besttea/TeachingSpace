@@ -348,12 +348,14 @@ BaseAgent（薄适配层，API 不变 + role 参数）
 
 ### 6.3 Notebook 素材解析
 
-`apps/core/notebook_parser.py`（纯标准库，无 Django 依赖）是 ClassLib `*.ipynb` 解析的唯一实现：
+`apps/core/notebook_parser.py`（纯标准库，无 Django 依赖）是 ClassLib 素材解析的唯一实现，按后缀分发（`parse_material`）：
 
-- **目录约定（2026-09-17 起）**：`ClassLib/<分类>/<notebook>.ipynb`——同一课程系列归入一个分类子目录（现有七课在 `Python基础程序设计/`）；新增素材按类别新建子目录。所有扫描器（`notebook_tools._iter_classlib_notebooks`、`ai_service.get_available_resources`）递归遍历，工具展示名携带分类前缀（如 `Python基础程序设计/第一课_基本数据结构.ipynb`）；裸文件名仍可唯一匹配解析，`../` 穿越依旧被白名单拦截。
+- **`.ipynb`** → `parse_notebook`（原有路径，行为不变）；
+- **`.ppt.slides.txt`** → `parse_slides_txt`（2026-12-01 起）：PPT 课件的文本伴侣文件，由 `scripts/convert_classlib_ppts.ps1`（Windows + PowerPoint COM，一次性转换，幂等）生成——每页幻灯片成一个 Section（number=页码），备注追加进单元格，空页/符号页打噪音标。**`ClassLib/<分类>/<课件>.ppt` + 同名 `.ppt.slides.txt`** 即成对生效：聊天工具可列出/读取/接地，建课表单素材下拉可选（展示名为 `<分类>/<课件>.ppt`，例如 `钢结构/01.ppt`），`find_related_sections` 支持指定 PPT 为课程素材来源；无伴侣文件的 PPT 不可见（不会误选）。
+- **目录约定（2026-09-17 起）**：`ClassLib/<分类>/<素材>`——同一课程系列归入一个分类子目录（Python 七课在 `Python基础程序设计/`，土木课件在 `混凝土基本原理/`、`混凝土结构/`、`钢结构/`）；新增素材按类别新建子目录。所有扫描器（`notebook_tools._iter_classlib_notebooks`、`ai_service.get_available_resources`）递归遍历，工具展示名携带分类前缀（如 `Python基础程序设计/第一课_基本数据结构.ipynb`）；裸文件名仍可唯一匹配解析，`../` 穿越依旧被白名单拦截。
 - 结构识别：`第X章`（支持中文数字）→ 章节；`X.Y 标题` → 课程单元边界；`X.Y.Z` → 小节；
 - 噪音打标：LaTeX 符号表、粘贴的插件 README、`!pip` 单元格、目录链接、空单元格、`###` 残留——`--format cells` 默认剔除；
-- CLI 四格式：`digest`（AI 友好结构摘要）/ `json` / `sections` / `cells`（可直接入 Cell 表）。
+- CLI 四格式：`digest`（AI 友好结构摘要）/ `json` / `sections` / `cells`（可直接入 Cell 表）。CLI 接受 `.ipynb` 与 `.ppt.slides.txt` 两种输入。
 
 消费方：`import_notebook` / `load_notebook_data` 命令、聊天工具 `get_notebook_section`、Claude Code skill `.claude/skills/notebook-reader/`（供 AI 编程助手理解素材）。修改解析器即同步影响三方。
 

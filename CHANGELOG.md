@@ -5,6 +5,16 @@ All notable changes to the Python Learning Platform will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.4] - 2026-12-01
+
+### Added (ClassLib PPT 课件接入 AI 素材链)
+- **PPT 课件成为一等素材**（ClassLib 新增土木三门课 21 个 .ppt，此前对 AI 全链路不可见）：新解析器 `parse_slides_txt`（每页幻灯片 = 一个 Section，备注追加进单元格，空页/符号页噪音打标）+ `parse_material` 按后缀分发；`scripts/convert_classlib_ppts.ps1`（PowerPoint COM，幂等，UTF-8 BOM）一次性把课件转成 `<课件>.ppt.slides.txt` 伴侣文件（19/20 成功；`混凝土基本原理/3.ppt` 源文件损坏 HRESULT 0x80070570，替换后重跑脚本即可）
+- **全链接入**：聊天工具 `list_notebooks`（kind=slides）/`get_notebook_digest`/`get_notebook_section`、建课表单「素材来源」下拉、`find_related_sections` 接地（可指定 PPT 为课程素材来源）——无伴侣文件的 PPT 保持不可见
+- **接地匹配正文回退**：标题匹配（5/3/2 分）之后增加保守正文回退（精确短语 +2、全 token 命中 +1）——幻灯片首行常是章节横幅（如「第 4 章」），术语在正文里，此前匹配落空
+
+### Fixed (测试封闭性 — CI 恢复绿色)
+- 3 个 AI 端点测试（`test_cell_ai.py` 两个、`training/tests.py` AI 草稿）mock 了 Skill 却未 mock `is_configured`，在无密钥环境（CI、新机器）必然 400 失败——补上与其余几十个 AI 测试一致的 `is_configured` mock；无密钥环境全量 538 个快速测试验证通过
+
 ## [1.4.3] - 2026-09-23
 
 ### Added (视频 AI 接入豆包 Seedance)

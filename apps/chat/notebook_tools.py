@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from django.conf import settings
 
-from apps.core.notebook_parser import NotebookDoc, parse_notebook
+from apps.core.notebook_parser import NotebookDoc, parse_material
 
 logger = logging.getLogger(__name__)
 
@@ -38,9 +38,9 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     {
         "name": "list_notebooks",
         "description": (
-            "列出可用的教学资料（ClassLib 目录中的 notebook），包含每本的章节与各小节"
-            "（如 1.1 数字常量）的结构概览。当学生问'有什么资料/课程'或不确定该查哪"
-            "一本 notebook 时，先调用此工具。"
+            "列出可用的教学资料（ClassLib 目录中的 notebook 与 PPT 课件转文本），"
+            "包含每份资料的结构概览（如 1.1 数字常量）。当学生问'有什么资料/课程'"
+            "或不确定该查哪份资料时，先调用此工具。"
         ),
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
@@ -96,11 +96,14 @@ def _classlib_dir() -> str:
 
 
 def _iter_classlib_notebooks():
-    """Yield (display_name, full_path) for every .ipynb under ClassLib/.
+    """Yield (display_name, full_path) for every readable material under
+    ClassLib/: ``.ipynb`` notebooks and PowerPoint-derived ``.slides.txt``
+    companions (written by ``scripts/convert_classlib_ppts.ps1``).
 
-    ClassLib is organized as <category>/<notebook>.ipynb (categories make
-    it easy to add new material series); display_name is the path relative
-    to ClassLib with forward slashes, e.g. 'Python基础程序设计/第一课.ipynb'.
+    ClassLib is organized as <category>/<file> (categories make it easy to
+    add new material series); display_name is the path relative to ClassLib
+    with forward slashes — e.g. 'Python基础程序设计/第一课.ipynb', and for
+    slide text the backing .ppt name is shown: '钢结构/01.ppt'.
     """
     classlib_dir = _classlib_dir()
     if not os.path.isdir(classlib_dir):
@@ -108,38 +111,49 @@ def _iter_classlib_notebooks():
     for root, dirs, files in os.walk(classlib_dir):
         dirs.sort()
         for filename in sorted(files):
-            if not filename.endswith('.ipynb'):
+            if filename.endswith(".ipynb"):
+                display_rel = filename
+            elif filename.endswith(".slides.txt"):
+                # display under its .ppt/.pptx name — the material identity
+                display_rel = filename[: -len(".slides.txt")]
+            else:
                 continue
             full_path = os.path.join(root, filename)
-            display = os.path.relpath(full_path, classlib_dir).replace(os.sep, '/')
+            rel_dir = os.path.relpath(root, classlib_dir).replace(os.sep, "/")
+            display = f"{rel_dir}/{display_rel}" if rel_dir != "." else display_rel
             yield display, full_path
 
 
 def _resolve_notebook(filename: str) -> Optional[str]:
-    """Whitelist-resolve a notebook name inside ClassLib.
+    """Whitelist-resolve a material name inside ClassLib.
 
-    Accepts a bare basename (unique match required) or a category-relative
-    display name like 'Python基础程序设计/第一课.ipynb'. Rejects anything
-    that is not an actual .ipynb inside ClassLib (blocks ``../`` traversal
-    and arbitrary file reads).
+    Accepts ``.ipynb`` names, and ``.ppt``/``.pptx`` names backed by a
+    ``.slides.txt`` companion; a bare basename (unique match required) or a
+    category-relative display name like 'Python基础程序设计/第一课.ipynb'
+    or '钢结构/01.ppt'. Rejects anything that is not an actual material
+    inside ClassLib (blocks ``../`` traversal and arbitrary file reads).
     """
-    if not filename or not filename.endswith('.ipynb'):
+    if not filename:
         return None
-    normalized = filename.replace('\\', '/')
-    parts = [p for p in normalized.split('/') if p not in ('', '.')]
-    if not parts or '..' in parts:
+    if filename.endswith(".slides.txt"):
+        filename = filename[: -len(".slides.txt")]
+    elif not filename.endswith((".ipynb", ".ppt", ".pptx")):
+        return None
+    normalized = filename.replace("\\", "/")
+    parts = [p for p in normalized.split("/") if p not in ("", ".")]
+    if not parts or ".." in parts:
         return None
 
     classlib_dir = _classlib_dir()
     candidates = {display: path for display, path in _iter_classlib_notebooks()}
     if len(parts) == 1:
         matches = [path for display, path in candidates.items()
-                   if display.rsplit('/', 1)[-1] == parts[0]]
+                   if display.rsplit("/", 1)[-1] == parts[0]]
         if len(matches) != 1:
             return None  # ambiguous or missing — caller reports not found
         path = matches[0]
     else:
-        path = candidates.get('/'.join(parts))
+        path = candidates.get("/".join(parts))
         if path is None:
             return None
 
@@ -160,17 +174,19 @@ def _section_error(doc: NotebookDoc, section: str) -> Dict[str, Any]:
 
 
 def list_notebooks() -> Dict[str, Any]:
-    """List ClassLib notebooks with a per-notebook section overview."""
+    """List ClassLib materials (notebooks + PPT-derived slide text) with a
+    per-material section overview."""
     notebooks = []
     for display, full_path in _iter_classlib_notebooks():
         try:
-            doc = parse_notebook(full_path)
+            doc = parse_material(full_path)
         except (OSError, ValueError, json.JSONDecodeError):
             continue
         notebooks.append(
             {
                 "filename": display,
                 "title": doc.title,
+                "kind": "slides" if full_path.endswith(".slides.txt") else "notebook",
                 "stats": doc.stats(),
                 "sections": [s.label for s in doc.sections],
             }
@@ -181,8 +197,8 @@ def list_notebooks() -> Dict[str, Any]:
 def get_notebook_digest(filename: str) -> Dict[str, Any]:
     path = _resolve_notebook(filename)
     if path is None:
-        return {"error": f"找不到 notebook：{filename}（先用 list_notebooks 查询可用的文件名）"}
-    doc = parse_notebook(path)
+        return {"error": f"找不到素材：{filename}（先用 list_notebooks 查询可用的文件名）"}
+    doc = parse_material(path)
     digest = doc.to_digest()
     return {"digest": digest[:MAX_RESULT_CHARS]}
 
@@ -224,8 +240,8 @@ def _section_content(doc: NotebookDoc, section: str) -> Optional[str]:
 def get_notebook_section(filename: str, section: str) -> Dict[str, Any]:
     path = _resolve_notebook(filename)
     if path is None:
-        return {"error": f"找不到 notebook：{filename}（先用 list_notebooks 查询可用的文件名）"}
-    doc = parse_notebook(path)
+        return {"error": f"找不到素材：{filename}（先用 list_notebooks 查询可用的文件名）"}
+    doc = parse_material(path)
     content = _section_content(doc, section)
     if content is None:
         return _section_error(doc, section)
@@ -272,7 +288,7 @@ def find_related_sections(query: str, max_sections: int = 3,
     for display, full_path in (notebooks if notebooks is not None
                                else _iter_classlib_notebooks()):
         try:
-            doc = parse_notebook(full_path)
+            doc = parse_material(full_path)
         except (OSError, ValueError, json.JSONDecodeError):
             continue
         for section in doc.sections:
@@ -286,6 +302,16 @@ def find_related_sections(query: str, max_sections: int = 3,
                     score += 3
                 elif section.title in token:
                     score += 2
+            if score <= 0:
+                # Title-only matching misses slide decks whose first line is
+                # a chapter banner ("第 4 章 …") while the topic lives in the
+                # body. Conservative body fallback, ranked below any title
+                # hit: exact phrase +2, or every token present +1.
+                body = "\n".join(c.source for c in section.cells)
+                if query in body:
+                    score += 2
+                elif len(tokens) >= 2 and all(t in body for t in tokens):
+                    score += 1
             if score <= 0:
                 continue
             content = _section_content(doc, section.number) or ''

@@ -1,11 +1,18 @@
 """
-Standalone Jupyter notebook (.ipynb) parser — pure stdlib, no Django dependency.
+Standalone teaching-material parser — pure stdlib, no Django dependency.
 
-Serves as the single source of truth for understanding notebook materials
-(ClassLib/*.ipynb) across the project:
+Serves as the single source of truth for understanding ClassLib materials
+across the project:
 
-1. Claude Code skill ``.claude/skills/notebook-reader`` runs it via CLI to get
-   an AI-friendly digest of a notebook before generating 教案 / lessons / exercises.
+1. Jupyter notebooks (.ipynb) via :func:`parse_notebook`.
+2. PowerPoint-derived slide text (``.slides.txt`` companions written by
+   ``scripts/convert_classlib_ppts.ps1``) via :func:`parse_slides_txt` —
+   each slide becomes a section, speaker notes are appended to the cell.
+3. :func:`parse_material` dispatches to the right parser by file suffix.
+
+Consumers:
+1. Claude Code skill ``.claude/skills/notebook-reader`` runs the CLI to get
+   an AI-friendly digest of material before generating 教案 / lessons / exercises.
 2. Management commands ``import_notebook`` / ``load_notebook_data`` use it to
    extract cells, sections and code outputs for the database.
 
@@ -18,7 +25,7 @@ Conventions understood by this parser (see the skill for details):
   and a stray ``###`` line left at the top of some code cells.
 
 CLI:
-    python apps/core/notebook_parser.py <file.ipynb>
+    python apps/core/notebook_parser.py <file.ipynb|file.ppt.slides.txt>
         [--format digest|json|sections|cells]
         [--max-output N]        # truncate per-cell output text (default 2000)
         [--include-noise]       # keep noise cells in cells/sections output
@@ -453,6 +460,100 @@ def _build_structure(
 
 
 # ---------------------------------------------------------------------------
+# PowerPoint-derived slide-text materials (.slides.txt)
+# ---------------------------------------------------------------------------
+
+_SLIDE_RE = re.compile(r"^幻灯片\s*(\d+)\s*$")
+_NOTES_RE = re.compile(r"^\[备注\]\s*$")
+_SLIDES_SUFFIX = ".slides.txt"
+
+
+def parse_slides_txt(path: str | Path, max_output: int = 2000) -> NotebookDoc:
+    """Parse a ``.slides.txt`` companion (PowerPoint text extraction) into a
+    :class:`NotebookDoc`.
+
+    Layout (written by ``scripts/convert_classlib_ppts.ps1``)::
+
+        幻灯片 1
+        <slide text lines>
+        [备注]
+        <speaker notes, when present>
+
+    Each slide becomes one :class:`Section` (number = slide index) holding a
+    single markdown cell; speaker notes are appended to the cell. Empty and
+    symbol-only slides are *flagged* (noise), not dropped — same policy as
+    notebook noise cells.
+    """
+    path = str(path)
+    text = Path(path).read_text(encoding="utf-8")
+
+    slides: list[tuple[str, str, str]] = []  # (number, title, body)
+    number = ""
+    title = ""
+    lines: list[str] = []
+
+    def flush() -> None:
+        nonlocal number, title
+        if number:
+            slides.append((number, title, "\n".join(lines).strip()))
+            number = ""
+            title = ""
+            lines.clear()
+
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip()
+        m = _SLIDE_RE.match(line)
+        if m:
+            flush()
+            number = m.group(1)
+            title = ""
+            lines = []
+            continue
+        if not number:
+            continue
+        if _NOTES_RE.match(line):
+            lines.append(line)
+            continue
+        if not title and line.strip():
+            title = line.strip()
+            lines.append(line)
+        elif lines and line.strip():
+            lines.append(line)
+        elif lines:
+            lines.append(line)  # keep blank lines inside the slide body
+    flush()
+
+    doc = NotebookDoc(
+        path=path,
+        nbformat="slides",
+        title=re.sub(r"\.slides\.txt$", "", Path(path).name),
+    )
+    for i, (num, slide_title, body) in enumerate(slides):
+        flags = _classify_noise(body)
+        cell = CellItem(index=i, cell_type="markdown", source=body, flags=flags)
+        doc.cells.append(cell)
+        doc.sections.append(
+            Section(number=num, title=slide_title or f"幻灯片 {num}", cells=[cell])
+        )
+    return doc
+
+
+def parse_material(path: str | Path, max_output: int = 2000) -> NotebookDoc:
+    """Dispatch to the right parser by file suffix.
+
+    ``.ipynb`` → :func:`parse_notebook`; ``.slides.txt`` (PowerPoint text
+    extraction written by ``scripts/convert_classlib_ppts.ps1``) →
+    :func:`parse_slides_txt`. Anything else raises ``ValueError``.
+    """
+    p = str(path)
+    if p.endswith(".ipynb"):
+        return parse_notebook(p, max_output=max_output)
+    if p.endswith(_SLIDES_SUFFIX):
+        return parse_slides_txt(p, max_output=max_output)
+    raise ValueError(f"{p}: unsupported material (expected .ipynb or .slides.txt)")
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -466,9 +567,12 @@ def main(argv: list[str] | None = None) -> int:
         pass
 
     parser = argparse.ArgumentParser(
-        description="Parse a Jupyter notebook for AI/content-generation use."
+        description=(
+            "Parse teaching material for AI/content-generation use: Jupyter "
+            "notebooks (.ipynb) or PowerPoint-derived slide text (.slides.txt)."
+        )
     )
-    parser.add_argument("file", help="path to the .ipynb file")
+    parser.add_argument("file", help="path to the .ipynb or .slides.txt file")
     parser.add_argument(
         "--format",
         choices=["digest", "json", "sections", "cells"],
@@ -486,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        doc = parse_notebook(args.file, max_output=args.max_output)
+        doc = parse_material(args.file, max_output=args.max_output)
     except (OSError, ValueError, json.JSONDecodeError) as e:
         print(f"解析失败: {e}", file=sys.stderr)
         return 1

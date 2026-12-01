@@ -6,7 +6,11 @@ Covers:
 """
 
 import json
+import os
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -16,7 +20,7 @@ from apps.accounts.models import User
 from .ai_service import ChatAIService
 from .notebook_tools import (
     execute_tool, find_related_sections, get_notebook_digest,
-    get_notebook_section, list_notebooks,
+    get_notebook_section, list_notebooks, _resolve_notebook,
 )
 
 
@@ -138,6 +142,50 @@ class NotebookToolsTests(SimpleTestCase):
     def test_execute_tool_unknown(self):
         result = execute_tool('rm_rf', {})
         self.assertIn('error', result)
+
+
+class SlidesMaterialToolsTests(SimpleTestCase):
+    """PowerPoint-derived .slides.txt materials are first-class ClassLib
+    citizens: listed, resolvable, readable and ground-able."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        cat = Path(self.tmp) / "钢结构"
+        cat.mkdir()
+        (cat / "01.ppt").write_bytes(b"dummy-ppt")
+        (cat / "01.ppt.slides.txt").write_text(
+            "幻灯片 1\n受弯构件概述\n梁的强度与刚度\n\n"
+            "幻灯片 2\n轴心受力构件\n",
+            encoding="utf-8",
+        )
+        # a ppt WITHOUT a converted companion must stay invisible
+        (cat / "02.pptx").write_bytes(b"dummy-pptx")
+        patcher = mock.patch(
+            "apps.chat.notebook_tools._classlib_dir", return_value=self.tmp)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_slides_listed_with_kind(self):
+        result = list_notebooks()
+        names = {nb["filename"]: nb for nb in result["notebooks"]}
+        self.assertIn("钢结构/01.ppt", names)
+        self.assertEqual(names["钢结构/01.ppt"]["kind"], "slides")
+        self.assertEqual(len(names["钢结构/01.ppt"]["sections"]), 2)
+        self.assertNotIn("钢结构/02.pptx", names)
+
+    def test_slides_resolve_by_category_and_basename(self):
+        expected = os.path.join(self.tmp, "钢结构", "01.ppt.slides.txt")
+        self.assertEqual(_resolve_notebook("钢结构/01.ppt"), expected)
+        self.assertEqual(_resolve_notebook("01.ppt"), expected)
+        self.assertIsNone(_resolve_notebook("02.pptx"))
+        self.assertIsNone(_resolve_notebook("../01.ppt"))
+
+    def test_slides_section_and_grounding(self):
+        section = get_notebook_section("钢结构/01.ppt", "1")
+        self.assertIn("section", section)
+        self.assertIn("受弯构件概述", section["section"])
+        material = find_related_sections("受弯构件")
+        self.assertIn("钢结构/01.ppt", material)
 
 
 class ChatAIServiceToolLoopTests(TestCase):
