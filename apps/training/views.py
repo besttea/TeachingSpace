@@ -32,7 +32,7 @@ class ExerciseListView(LoginRequiredMixin, ListView):
     paginate_by = 12
 
     def get_queryset(self):
-        queryset = Exercise.objects.all()
+        queryset = Exercise.objects.all().select_related('course')
 
         # Filter by difficulty
         difficulty = self.request.GET.get('difficulty')
@@ -56,7 +56,7 @@ class ExerciseListView(LoginRequiredMixin, ListView):
 
         # Meaningful progression: beginner → intermediate → advanced
         # (plain order_by('difficulty') would sort alphabetically)
-        from django.db.models import Case, IntegerField, Value, When
+        from django.db.models import Case, F, IntegerField, Value, When
         difficulty_rank = Case(
             When(difficulty='beginner', then=Value(0)),
             When(difficulty='intermediate', then=Value(1)),
@@ -64,14 +64,28 @@ class ExerciseListView(LoginRequiredMixin, ListView):
             default=Value(9),
             output_field=IntegerField(),
         )
-        return queryset.annotate(difficulty_rank=difficulty_rank).order_by(
-            'difficulty_rank', '-created_at')
+        queryset = queryset.annotate(difficulty_rank=difficulty_rank)
+        if self.request.GET.get('group') == '1':
+            # 按课程分组（用户反馈）：课程排前、未关联课程排最后，
+            # 组内保持难度递进
+            return queryset.order_by(
+                F('course_id').asc(nulls_last=True),
+                'difficulty_rank', '-created_at')
+        return queryset.order_by('difficulty_rank', '-created_at')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['can_create'] = (
             self.request.user.is_staff or self.request.user.user_type == 'instructor'
         )
+        context['group_by_course'] = self.request.GET.get('group') == '1'
+        context['filter_course'] = (self.request.GET.get('course') or '').strip()
+
+        # Course dropdown: courses that actually have exercises
+        from apps.learning.models import Course
+        context['filter_courses'] = (
+            Course.objects.filter(exercises__isnull=False)
+            .distinct().order_by('title'))
 
         # Add user's completion status if authenticated
         if self.request.user.is_authenticated:
