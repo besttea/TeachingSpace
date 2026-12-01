@@ -540,24 +540,25 @@ Create a `.env` file based on `.env.example`:
   - ✅ 646 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, view/command coverage for examination/training/learning, notifications, wrong-book, bulk ops, calibration) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
 
 **In Progress/Pending:**
-- ⏳ Frontend templates refinement
-- ⏳ **Video Generation System**:
+- ⏳ **Video Generation System（剩余工程项）**:
   - ✅ Manim integration and rendering pipeline (`script_validator` + `manim_engine`, real-render verified)
   - ✅ AI video script generation (Video Agent + `generate_video_script` command)
-  - ⏳ Async video rendering with Celery
-  - ⏳ Video storage and CDN integration
-  - ⏳ Thumbnail generation
-  - ⏳ Video cell display and playback
+  - ✅ Async video rendering with Celery（2.3 任务化 + 超时重试）
+  - ⏳ Video storage and CDN integration（本地存储可用，生产 CDN 待做）
+  - ✅ Thumbnail generation（FFmpeg 首帧抽帧）
+  - ✅ Video cell display and playback（学生页 HTML5/YouTube/Vimeo/Seedance/Manim 全适配）
 - ✅ Docker configuration for isolated code execution (`docker/sandbox/Dockerfile`, `CODE_EXECUTION_BACKEND=docker`, image built & verified)
 - ✅ **Advanced AI Features**:
-  - ⏳ Prompt template management
-  - ⏳ Content validation pipeline
+  - ✅ Prompt template management — 归档：有意不实现（prompts 为代码内常量，见 AI Agent Architecture）
+  - ✅ Content validation pipeline — 归档：沙箱验证 + 质量评估（T36）替代（T19 决策）
   - ✅ AI generation tracking and analytics (`AIGenerationHistory`: prompts, tokens, cost)
   - ✅ Cost monitoring and rate limiting (`AI_COST_LIMIT_DAILY` enforced)
   - ✅ Batch content generation (`batch_generate_content` command)
   - ✅ Response caching (`AI_CACHE_ENABLED`)
 
 ## Next Steps
+
+> 以下为项目初期的原始路线图（历史存档，均已实现）；现行路线图见 `OPTIMIZATION_PLAN.md`（v2/v3 全部收口，2026-12-01）。
 
 1. Implement authentication views and templates
 2. **Create Notebook-Style Interface**:

@@ -1,6 +1,6 @@
 # Python 教学平台 — 程序员说明手册
 
-> 文档版本：v1.4.0 ｜ 适用代码库：TeachingSpace（2026-09）
+> 文档版本：v1.4.5 ｜ 适用代码库：TeachingSpace（2026-12）
 > 读者：平台开发与维护工程师
 
 ## 目录
@@ -60,7 +60,7 @@ video_generator  Manim 视频校验与渲染
 | 异步 | Celery + Redis（开发默认 eager 内联，无需 broker） |
 | 视频 | Manim Community（CLI 子进程渲染）+ FFmpeg |
 | PDF | reportlab（STSong-Light CID 中文字体，无需字体文件） |
-| 测试 | pytest + pytest-cov（363 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
+| 测试 | pytest + pytest-cov（646 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
 
 ## 3. 目录结构
 
@@ -450,6 +450,25 @@ VideoAgent.generate_video_script()  # AI 生成脚本（围栏正则提取,不�
 - 生成调用经过 `BaseAgent` 统一管道（成本记录/日限额/缓存）；
 - 新增 AI 能力遵循同样模式：Agent 类 + 视图内懒导入 + 无密钥降级 + mock 测试（参见 `apps/learning/tests.py::AICourseDesignFlowTests`）。
 
+### 6.9 v3 功能模块（学生闭环 / 教师工具链，2026-12 全部收口）
+
+v3（OPTIMIZATION_PLAN T33-T51）新增的独立模块，均遵循「纯查询层 / 纯函数 + DB 免迁移（可免则免）+ 归属校验 + 坏输入不抛异常」的既有模式：
+
+| 模块 | 位置 | 职责与关键决策 |
+|------|------|----------------|
+| 站内通知 | `apps/core/notifications.py`（唯一写入口）+ `accounts.Notification` | 五个 AI 任务完成/失败写通知带跳转链接；`notify_task(None, …)` 无收件人时 no-op，写失败只 warning 永不抛异常 |
+| 错题本 | `apps/training/wrong_book.py` | 练习最新未通过（后做对自动清除）+ 考试错题（`is_correct=False`；未评分不入）；归档存 `User.preferences['wrong_book_archived']` 免迁移；T46 复习链接 = 知识点→章节→首个已发布单元 |
+| 按知识点分析 | `apps/examination/kp_analysis.py` | 一次交卷的已判分作答按知识点聚合正确率，pending 不入比率，最弱优先；学生结果页与教师评阅台同源调用 |
+| 前置关系 | `learning.KnowledgePoint.prerequisites`（M2M self）+ `models.prereq_would_cycle` | `PrereqSkill`（planner）只建议不落库；全部写路径（apply 端点/kp_update）先过环守卫——**循环依赖在服务器上不可能存在** |
+| 题目质量评估 | `apps/ai_agents/skills/question_grader.py`（grader 角色）+ `Question.quality_*` | 0-100 分 + 优/良/需修改 + 问题/建议；整卷任务逐题跳过失败 |
+| 难度校准 | `apps/examination/views.py::_calibration` + `question_difficulty_adopt` | 样本 ≥20 才提示（`CALIBRATION_MIN_SAMPLE`）；建议恒为**相邻难度档位**（极端档位不重复建议）；**人工确认制**——系统从不自动改难度 |
+| 考试表单体验 | `apps/examination/exam_describe.py` + `exam_describe`/`exam_course_kp_info` 端点 | 标题→说明补全（worker 一次调用，坏响应返回空串）；课程→知识点计数 + 预览链接（跨教师 404，staff 任意） |
+| 批量操作 | `examination.tasks.bulk_modify_questions_task` + 两个批量删除端点 | 批量 AI 修改逐题跳过失败、代码题仍沙箱验证、分值变更统一 `recompute_exam_scores`；删除端点**先 count 再 delete**（`QuerySet.delete()` 返回值含级联行，勿直接上报） |
+| 聚合搜索 | `learning.views.instructor_search` | 六类内容各限 5 条、仅本人、`?q=` 空返回空组 |
+| 模板过滤器 | `apps/examination/templatetags/exam_filters.py::stat_get` | 模板无法按下标取 dict——按 id 取统计/校准数据的统一入口 |
+
+**约定备忘**：练习/考试列表的「按课程分组」统一用 `F('course_id').asc(nulls_last=True)`（SQLite 的 NULL 默认排最前，必须显式 `nulls_last`）；分组头用 `{% ifchanged %}` 渲染，勿在模板里做每行查询。
+
 ## 7. 管理命令参考
 
 所有命令加 `--settings=config.settings.development`（生产用 production）。
@@ -558,8 +577,11 @@ docker compose exec web python manage.py createsuperuser
 
 | 项 | 状态 | 说明 |
 |----|------|------|
+| v3 路线图（T33-T51） | ✅ 全部收口 | 2026-12-01 五个冲刺完成（见 OPTIMIZATION_PLAN 执行记录）；快速测试 363 → 646 |
 | 视频 CDN/对象存储 | 未实现 | 渲染产物与缩略图本地存储；生产 CDN 归档待做 |
-| 流式 AI 内容生成 | 未实现 | 生成类任务为异步+轮询（非 SSE）；聊天流式已实现 |
+| 流式 AI 内容生成 | 未实现 | 生成类任务为异步+轮询（非 SSE）；聊天为打字机渐进渲染，真实 SSE 待做 |
+| 静态资源本地化 | 待做 | 全部静态库走 cdn.bootcdn.net（1.4.2 止血方案）；内网部署前应 vendor 到本地 static/（WhiteNoise 已就绪） |
+| 土木课件素材 | 1 个待处理 | `混凝土基本原理/3.ppt` 源文件损坏（HRESULT 0x80070570），替换后重跑 `scripts/convert_classlib_ppts.ps1`（幂等） |
 | Docker 镜像源 | 视网络 | 国内环境需镜像源或代理拉取基础镜像（DaoCloud 已验证可用） |
 | 多语言 | 中文为主 | 界面中英混杂，完整 i18n 未做（已决策归档，见 T23） |
 
