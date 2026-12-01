@@ -2,6 +2,7 @@
 real result keys and only pass when all tests actually pass."""
 
 import json
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -250,7 +251,8 @@ class ExerciseAIDraftTests(TestCase):
             'attempts': 1,
         }
 
-    def test_draft_returns_exercise_without_saving(self):
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    def test_draft_returns_exercise_without_saving(self, _cfg):
         self.client.force_login(self.instructor)
         response = self.client.post(
             reverse('training:exercise-ai-draft'),

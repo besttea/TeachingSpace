@@ -312,16 +312,18 @@ class CellAIEndpointTests(CellAISetup):
                               {'topic': '  '})
         self.assertEqual(response.status_code, 400)
 
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
     @mock.patch('apps.ai_agents.skills.TextSkill')
-    def test_text_endpoint_returns_content(self, skill_cls):
+    def test_text_endpoint_returns_content(self, skill_cls, _cfg):
         skill_cls.return_value.run.return_value = {'content': '# 内容'}
         response = self._post('learning:cell-ai-text', self.text_cell,
                               {'topic': '列表'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['content'], '# 内容')
 
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
     @mock.patch('apps.ai_agents.skills.CodeSkill')
-    def test_code_endpoint_returns_content(self, skill_cls):
+    def test_code_endpoint_returns_content(self, skill_cls, _cfg):
         skill_cls.return_value.run.return_value = {'content': 'print(1)'}
         response = self._post('learning:cell-ai-code', self.code_cell,
                               {'topic': '打印'})
