@@ -92,10 +92,14 @@ class ExamSkill(Skill):
         self.params = skill_params(self.name)
 
     def run(self, topic, difficulty='intermediate', count=10,
-            knowledge_points=None) -> dict:
+            knowledge_points=None, bank_material=None) -> dict:
+        """``bank_material`` (v4 Phase 3): {kp_id: candidate_text} — bank
+        questions fetched by the CALLER (skills stay DB-free) and injected
+        into each per-KP prompt as grounding material."""
         params = self.params
         count = max(1, min(count, params['max_questions']))
         knowledge_points = knowledge_points or []
+        bank_material = bank_material or {}
 
         # ---- Phase 1 (planner): question type distribution ----
         try:
@@ -121,9 +125,13 @@ class ExamSkill(Skill):
         for index, q_type in enumerate(types):
             knowledge_point = (knowledge_points[index % len(knowledge_points)]
                                if knowledge_points else None)
+            material = ''
+            if knowledge_point:
+                material = bank_material.get(knowledge_point.get('id'), '')
             question = self._generate_question(topic, difficulty, q_type, index,
                                                questions,
-                                               knowledge_point=knowledge_point)
+                                               knowledge_point=knowledge_point,
+                                               bank_material=material)
             if not question:
                 continue
             if knowledge_point:
@@ -160,7 +168,7 @@ class ExamSkill(Skill):
         return True, ''
 
     def _generate_question(self, topic, difficulty, q_type, index,
-                           existing, knowledge_point=None) -> dict:
+                           existing, knowledge_point=None, bank_material=''):
         prompt = (
             f'Exam topic: {topic}（{difficulty}）. Create ONE {q_type} question '
             f'(#{index + 1}). Return JSON ONLY:\n{_TYPE_CONTRACTS[q_type]}')
@@ -169,6 +177,11 @@ class ExamSkill(Skill):
                 f'\nTarget knowledge point (the question MUST test exactly '
                 f'this): {knowledge_point["title"]}'
                 f' — {knowledge_point.get("description", "")}')
+        if bank_material:
+            prompt += (
+                f'\n\nReference questions from the course question bank '
+                f'(ground your question in these — reuse their STYLE and '
+                f'coverage, but do NOT copy them verbatim):\n{bank_material}')
         prompt += _already_generated_context(existing)
         try:
             result = HarnessCore.call(

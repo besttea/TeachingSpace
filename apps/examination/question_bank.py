@@ -197,3 +197,38 @@ def bank_questions(**filters) -> list:
     """Convenience: query only the reusable bank."""
     filters['bank_only'] = True
     return query_questions(**filters)
+
+
+def bank_candidate_text(*, kp_ids=None, course=None, difficulty=None,
+                        min_quality=60, limit=3) -> str:
+    """Grounding material for question generation (v4 Phase 3): candidate
+    bank questions serialized as plain text for prompt injection.
+
+    The skill layer stays DB-free — callers (tasks/views) fetch this text
+    and pass it in as ``bank_material``."""
+    import json
+
+    candidates = query_questions(
+        kp_ids=kp_ids, course=course, difficulty=difficulty,
+        min_quality=min_quality, bank_only=True, limit=limit)
+    if not candidates:
+        return ''
+    parts = []
+    for question in candidates:
+        parts.append(json.dumps(
+            index_digest(question)['q'], ensure_ascii=False))
+    return '\n---\n'.join(parts)
+
+
+def fingerprint_exists_in_course(q_dict: dict, course_id) -> bool:
+    """Whether a question with the same fingerprint already exists in the
+    course (bank or any exam) — the mechanical post-generation dedup
+    backstop (v4 Phase 3), scoped per course so the same idea in different
+    courses is never treated as a duplicate."""
+    from .signals import fingerprint_of_dict
+
+    if not course_id:
+        return False
+    return QuestionIndex.objects.filter(
+        fingerprint=fingerprint_of_dict(q_dict),
+        course_id=course_id).exists()

@@ -32,8 +32,16 @@ def question_fingerprint(question) -> str:
     Whitespace/case normalization makes near-identical pasted stems collide
     on the same fingerprint — the O(1) entry point for cross-exam dedup.
     """
-    text = _WHITESPACE_RE.sub('', (question.question_text or '').lower())
-    payload = f'{question.question_type}|{text}'.encode('utf-8')
+    return fingerprint_of_dict(
+        {'type': question.question_type,
+         'text': question.question_text or ''})
+
+
+def fingerprint_of_dict(q_dict: dict) -> str:
+    """Fingerprint for a generation dict (v4 Phase 3 dedup backstop)."""
+    q_type = str(q_dict.get('type', ''))
+    text = _WHITESPACE_RE.sub('', str(q_dict.get('text', '')).lower())
+    payload = f'{q_type}|{text}'.encode('utf-8')
     return hashlib.sha1(payload).hexdigest()[:32]
 
 

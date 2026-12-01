@@ -225,13 +225,45 @@ def generate_exam_questions_task(self, exam_id: int, count: int = 10,
         from apps.ai_agents.skills import ExamSkill
         from .exam_assembly import save_generated_questions
 
+        # v4 Phase 3 (bank-first): ground each knowledge point in candidate
+        # bank questions — the skill stays DB-free, we fetch the material.
+        bank_material = {}
+        if exam.course_id:
+            from apps.examination.question_bank import bank_candidate_text
+            for kp in knowledge_points or []:
+                text = bank_candidate_text(
+                    kp_ids=[kp['id']], course=exam.course_id, limit=3)
+                if text:
+                    bank_material[kp['id']] = text
+
         result = ExamSkill().run(
             topic or exam.title, difficulty, count,
-            knowledge_points=knowledge_points)
+            knowledge_points=knowledge_points,
+            bank_material=bank_material)
         questions = result.get('questions', [])
+
+        # v4 Phase 3 dedup backstop: drop questions whose fingerprint
+        # already exists in THIS course (bank or any exam) — the mechanical
+        # counterpart of the prompt-level negative examples.
+        bank_skipped = 0
+        if exam.course_id and questions:
+            from apps.examination.question_bank import fingerprint_exists_in_course
+            kept = []
+            for question in questions:
+                if fingerprint_exists_in_course(question, exam.course_id):
+                    logger.warning('exam %s: question dropped — fingerprint '
+                                   'already exists in course %s: %s',
+                                   exam_id, exam.course_id,
+                                   question.get('text', '')[:60])
+                    bank_skipped += 1
+                else:
+                    kept.append(question)
+            questions = kept
+
         summary = save_generated_questions(exam, questions)
         summary['code_validated'] = result.get('code_validated', '0/0')
-        summary['duplicates_skipped'] = result.get('duplicates_skipped', 0)
+        summary['duplicates_skipped'] = (result.get('duplicates_skipped', 0)
+                                         + bank_skipped)
 
         cache.set(_status_key(exam_id), {
             'status': 'done',
