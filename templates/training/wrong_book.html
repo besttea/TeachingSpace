@@ -60,6 +60,11 @@
                         <a href="{% url 'examination:exam-results' item.attempt_id %}"
                            class="btn btn-sm btn-outline-primary">看解析</a>
                         {% endif %}
+                        {% if item.review_link %}
+                        <a href="{{ item.review_link.0 }}" class="btn btn-sm btn-outline-success">
+                            <i class="bi bi-book"></i> {{ item.review_link.1 }}
+                        </a>
+                        {% endif %}
                         <form method="post" action="{% url 'training:wrong-book-toggle' %}">
                             {% csrf_token %}
                             <input type="hidden" name="key" value="{{ item.key }}">

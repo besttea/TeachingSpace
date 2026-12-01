@@ -2,6 +2,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.urls import reverse
 from django.views.generic import ListView, DetailView, TemplateView
 from django.http import HttpResponse, JsonResponse, Http404, FileResponse
 from django.views.decorators.http import require_http_methods
@@ -480,6 +481,33 @@ class InstructorExamListView(LoginRequiredMixin, TemplateView):
         context['filter_courses'] = (
             Course.objects.filter(instructor=user, exams__created_by=user)
             .distinct().order_by('title'))
+
+        # T37: per-question answer statistics for difficulty calibration
+        # (sample ≥ 20 → too-easy/too-hard hint + one-click adopt)
+        from .models import ExamAnswer
+        answer_rows = (ExamAnswer.objects
+                       .filter(question__exam__created_by=user,
+                               is_correct__isnull=False)
+                       .values('question_id')
+                       .annotate(total=Count('id'),
+                                 correct=Count('id', filter=Q(is_correct=True))))
+        stats_map = {
+            row['question_id']: {
+                'total': row['total'],
+                'correct': row['correct'],
+                'rate': round(row['correct'] * 100 / row['total']),
+            }
+            for row in answer_rows
+        }
+        context['question_stats'] = stats_map
+        calibration_map = {}
+        for exam in exams:
+            for question in exam.questions.all():
+                cal = _calibration(stats_map.get(question.id, {}),
+                                   question.difficulty)
+                if cal['suggestion']:
+                    calibration_map[question.id] = cal
+        context['question_calibration'] = calibration_map
         # Instructor personal preference for the AI-generate modal default
         prefs = user.preferences or {}
         try:
@@ -491,6 +519,69 @@ class InstructorExamListView(LoginRequiredMixin, TemplateView):
 
 
 @login_required
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('exam_describe', limit=20, window_seconds=3600)
+def exam_describe(request):
+    """AI description autofill for the create form (plan v3 3.4): title in,
+    1-2 sentence description out. Manual fallback when the model fails."""
+    if not (request.user.is_staff or request.user.user_type == 'instructor'):
+        return JsonResponse({'success': False, 'error': 'Permission denied'},
+                            status=403)
+
+    try:
+        title = ((json.loads(request.body or '{}').get('title')) or '').strip()[:100]
+    except ValueError:
+        title = ''
+    if not title:
+        return JsonResponse({'success': False, 'error': '标题不能为空'},
+                            status=400)
+
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured():
+        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'},
+                            status=400)
+
+    from .exam_describe import generate_exam_description
+    description = generate_exam_description(title)
+    if not description:
+        return JsonResponse({'success': False,
+                             'error': 'AI 未返回有效描述，请手动填写'}, status=400)
+    return JsonResponse({'success': True, 'description': description})
+
+
+@login_required
+def exam_course_kp_info(request):
+    """Course-link live hint for the create form (plan v3 3.4): the selected
+    course's knowledge-point count + preview link (own courses only)."""
+    if not (request.user.is_staff or request.user.user_type == 'instructor'):
+        return JsonResponse({'success': False, 'error': 'Permission denied'},
+                            status=403)
+
+    try:
+        course_id = int(request.GET.get('course_id') or 0)
+    except (TypeError, ValueError):
+        course_id = 0
+    if not course_id:
+        return JsonResponse({'success': True, 'count': 0, 'titles': []})
+
+    qs = Course.objects.all() if request.user.is_staff else \
+        Course.objects.filter(instructor=request.user)
+    course = qs.filter(pk=course_id).first()
+    if course is None:
+        return JsonResponse({'success': False, 'error': '课程不存在或不属于你'},
+                            status=404)
+
+    kps = course.knowledge_points.order_by('order', 'id')
+    return JsonResponse({
+        'success': True,
+        'count': kps.count(),
+        'titles': list(kps.values_list('title', flat=True)[:8]),
+        'preview_url': reverse('learning:instructor-course-manage',
+                               args=[course.slug]),
+    })
+
+
 def exam_create(request):
     """Manual exam creation form (instructor/staff) — the missing web entry
     point for building exams without the CLI."""
@@ -818,6 +909,130 @@ def exam_ai_grade_status(request, pk):
         return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
     from .tasks import exam_grade_status
     return JsonResponse(exam_grade_status(exam.id))
+
+
+@login_required
+@require_http_methods(["POST"])
+def exam_questions_bulk_delete(request, pk):
+    """Bulk-delete selected questions of one exam (plan v3 3.5)."""
+    exam = get_object_or_404(Exam, pk=pk)
+    if not (request.user == exam.created_by or request.user.is_staff):
+        return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
+
+    try:
+        raw_ids = json.loads(request.body or '{}').get('ids') or []
+        ids = list({int(i) for i in raw_ids})[:200]
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': '参数错误'}, status=400)
+    if not ids:
+        return JsonResponse({'success': False, 'error': '未选择题目'}, status=400)
+
+    selected = exam.questions.filter(pk__in=ids)
+    deleted = selected.count()
+    selected.delete()  # cascades to type-specific rows — report questions only
+    return JsonResponse({'success': True, 'deleted': deleted,
+                         'message': f'已删除 {deleted} 道题目'})
+
+
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('exam_questions_bulk_ai_modify', limit=20, window_seconds=3600)
+def exam_questions_bulk_ai_modify(request, pk):
+    """Queue batch AI modification of selected questions (async + polling,
+    T40 notification on completion)."""
+    exam = get_object_or_404(Exam, pk=pk)
+    if not (request.user == exam.created_by or request.user.is_staff):
+        return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
+
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured():
+        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+
+    try:
+        data = json.loads(request.body or '{}')
+        ids = list({int(i) for i in (data.get('ids') or [])})[:200]
+        instruction = (data.get('instruction') or '').strip()
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': '参数错误'}, status=400)
+    if not ids:
+        return JsonResponse({'success': False, 'error': '未选择题目'}, status=400)
+    if not instruction:
+        return JsonResponse({'success': False, 'error': '修改指令不能为空'}, status=400)
+
+    from celery import current_app
+    from .tasks import bulk_modify_questions_task, bulk_modify_status
+
+    bulk_modify_questions_task.delay(exam.id, ids, instruction)
+    if current_app.conf.task_always_eager:
+        return JsonResponse({'success': True, 'queued': False,
+                             'status': bulk_modify_status(exam.id)})
+    return JsonResponse({'success': True, 'queued': True})
+
+
+@login_required
+def exam_bulk_modify_status(request, pk):
+    exam = get_object_or_404(Exam, pk=pk)
+    if not (request.user == exam.created_by or request.user.is_staff):
+        return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
+    from .tasks import bulk_modify_status
+    return JsonResponse(bulk_modify_status(exam.id))
+
+
+#: T37 calibration thresholds: min sample, and pass-rate bands.
+CALIBRATION_MIN_SAMPLE = 20
+CALIBRATION_TOO_EASY_RATE = 85   # above → 偏简单（建议提升难度）
+CALIBRATION_TOO_HARD_RATE = 40   # below → 偏难（建议降低难度）
+
+_DIFFICULTY_LADDER = ('easy', 'medium', 'hard')
+
+
+def _calibration(stat: dict, current_difficulty: str) -> dict:
+    """{'suggestion': bool, 'verdict': str, 'new_difficulty': str|None} from
+    one question's answer statistics. Suggests the adjacent rung of the
+    difficulty ladder only (already at the extreme → no suggestion)."""
+    total = stat.get('total', 0)
+    rate = stat.get('rate')
+    if total < CALIBRATION_MIN_SAMPLE or rate is None:
+        return {'suggestion': False, 'verdict': '', 'new_difficulty': None}
+    ladder = _DIFFICULTY_LADDER
+    idx = ladder.index(current_difficulty) \
+        if current_difficulty in ladder else 1
+    if rate >= CALIBRATION_TOO_EASY_RATE:
+        new = ladder[min(idx + 1, len(ladder) - 1)]
+        if new == current_difficulty:
+            return {'suggestion': False, 'verdict': '', 'new_difficulty': None}
+        return {'suggestion': True, 'verdict': '偏简单',
+                'new_difficulty': new}
+    if rate <= CALIBRATION_TOO_HARD_RATE:
+        new = ladder[max(idx - 1, 0)]
+        if new == current_difficulty:
+            return {'suggestion': False, 'verdict': '', 'new_difficulty': None}
+        return {'suggestion': True, 'verdict': '偏难',
+                'new_difficulty': new}
+    return {'suggestion': False, 'verdict': '', 'new_difficulty': None}
+
+
+@login_required
+@require_http_methods(["POST"])
+def question_difficulty_adopt(request, pk):
+    """One-click adopt of a calibration suggestion (plan v3 1.5): sets the
+    question's difficulty to the suggested value. Manual-confirmation
+    design — the system never changes difficulty on its own."""
+    question = get_object_or_404(Question, pk=pk)
+    if not (request.user == question.exam.created_by or request.user.is_staff):
+        return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
+
+    try:
+        difficulty = (json.loads(request.body or '{}').get('difficulty') or '')
+    except ValueError:
+        difficulty = ''
+    if difficulty not in _DIFFICULTY_LADDER:
+        return JsonResponse({'success': False, 'error': '难度值无效'}, status=400)
+
+    question.difficulty = difficulty
+    question.save(update_fields=['difficulty'])
+    return JsonResponse({'success': True,
+                         'message': f'已调整难度为 {question.get_difficulty_display()}'})
 
 
 class ExamReviewView(LoginRequiredMixin, TemplateView):

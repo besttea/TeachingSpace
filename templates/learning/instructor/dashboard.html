@@ -30,6 +30,19 @@
         {% endfor %}
     {% endif %}
 
+    <!-- 新教师上手引导（T42：可关闭，localStorage 记忆，不再打扰） -->
+    <div id="onboardBanner" class="alert alert-primary d-none d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-rocket-takeoff fs-4"></i>
+        <div class="flex-grow-1">
+            <strong>新教师上手三步：</strong>
+            ① 下方「新建课程」（可勾选 AI 辅助设计大纲）→
+            ② 课程详情页知识点库「AI 提炼知识点」（审核后即题库地基）→
+            ③ 「AI 生成本章 / 单元」填充内容，再到练习与考试管理页出题。
+            <div class="small text-muted mt-1">任何 AI 生成任务完成后都会在右上角铃铛通知你，不必守在页面上等。</div>
+        </div>
+        <button type="button" id="onboardClose" class="btn-close" aria-label="关闭引导"></button>
+    </div>
+
     <!-- 统计卡片 -->
     <div class="row mb-4 g-3">
         <div class="col-6 col-lg-3">
@@ -198,6 +211,23 @@
 </div>
 
 <script>
+    // ---- 新教师引导（T42：首次展示，关闭后 localStorage 记忆）----
+    (function () {
+        const banner = document.getElementById('onboardBanner');
+        const closeBtn = document.getElementById('onboardClose');
+        if (!banner || !closeBtn) return;
+        try {
+            if (localStorage.getItem('onboarding-dismissed')) return;
+        } catch (e) {
+            return; // localStorage unavailable — stay hidden
+        }
+        banner.classList.remove('d-none');
+        closeBtn.addEventListener('click', () => {
+            banner.classList.add('d-none');
+            try { localStorage.setItem('onboarding-dismissed', '1'); } catch (e) { /* ignore */ }
+        });
+    })();
+
     // ---- 工作台全局搜索（T41：聚合搜索，防抖 300ms）----
     const wsInput = document.getElementById('wsSearch');
     const wsResults = document.getElementById('wsResults');

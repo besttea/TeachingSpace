@@ -81,6 +81,16 @@
     </div>
     {% endif %}
 
+    {% if can_create %}
+    <!-- T44：教师批量删除所选（有提交历史的练习需二次确认） -->
+    <div class="d-flex gap-2 mb-3 align-items-center">
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="bulkDeleteExercises()">
+            <i class="bi bi-trash"></i> 删除所选
+        </button>
+        <span class="small text-muted">勾选练习卡片右上角复选框可批量删除；有学生提交历史的练习需二次确认。</span>
+    </div>
+    {% endif %}
+
     <!-- Exercises Grid -->
     <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
         {% for exercise in exercises %}
@@ -95,7 +105,13 @@
         {% endifchanged %}
         {% endif %}
         <div class="col">
-            <div class="card h-100 shadow-sm hover-shadow">
+            <div class="card h-100 shadow-sm hover-shadow position-relative">
+                {% if can_create %}
+                <div class="form-check position-absolute top-0 end-0 mt-2 me-2" style="z-index: 10;">
+                    <input class="form-check-input eqcheck" type="checkbox"
+                           data-eid="{{ exercise.id }}" aria-label="选择练习">
+                </div>
+                {% endif %}
                 <div class="card-body d-flex flex-column">
                     <div class="mb-3">
                         <span class="badge bg-{% if exercise.difficulty == 'beginner' %}success{% elif exercise.difficulty == 'intermediate' %}warning{% else %}danger{% endif %} me-2">
@@ -199,4 +215,43 @@
     box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15) !important;
 }
 </style>
+
+{% if can_create %}
+<script>
+    // ---- T44：批量删除所选（409 时带 protected 名单二次确认 force）----
+    async function bulkDeleteExercises() {
+        const ids = [...document.querySelectorAll('.eqcheck:checked')]
+            .map(c => parseInt(c.dataset.eid, 10));
+        if (!ids.length) { alert('请先勾选要删除的练习（卡片右上角复选框）'); return; }
+        if (!confirm(`确认删除选中的 ${ids.length} 个练习？`)) return;
+        try {
+            await bulkDeleteSend(ids, false);
+        } catch (e) {
+            alert('请求失败，请重试');
+        }
+    }
+
+    async function bulkDeleteSend(ids, force) {
+        const resp = await fetch('/training/api/exercises/bulk-delete/', {
+            method: 'POST',
+            headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+            body: JSON.stringify({ids: ids, force: force ? '1' : ''})
+        });
+        const data = await resp.json();
+        if (data.success) {
+            alert(data.message || '已删除');
+            location.reload();
+            return;
+        }
+        if (resp.status === 409 && data.protected_titles) {
+            const confirmForce = confirm(
+                data.error + '\n涉及：' + data.protected_titles.join('、') +
+                '\n\n确认连同学生提交历史一起删除？');
+            if (confirmForce) await bulkDeleteSend(ids, true);
+            return;
+        }
+        alert(data.error || '删除失败');
+    }
+</script>
+{% endif %}
 {% endblock %}

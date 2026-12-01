@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load exam_filters %}
 
 {% block title %}考试管理 - Python Learning{% endblock %}
 
@@ -99,6 +100,14 @@
                         onclick="aiGradeAllFlow({{ exam.id }})">
                     <i class="bi bi-clipboard-check"></i> 整卷质量评估
                 </button>
+                <button class="btn btn-sm btn-outline-dark"
+                        onclick="bulkAiModifyFlow({{ exam.id }})" title="对勾选的题目执行同一条 AI 修改指令">
+                    <i class="bi bi-stars"></i> 批量 AI 修改
+                </button>
+                <button class="btn btn-sm btn-outline-danger"
+                        onclick="bulkDeleteQuestions({{ exam.id }})" title="删除勾选的题目">
+                    <i class="bi bi-trash"></i> 删除所选
+                </button>
                 {% endif %}
                 <button class="btn btn-sm btn-{{ exam.is_published|yesno:'warning,success' }}"
                         onclick="togglePublish(this, {{ exam.id }})">
@@ -110,7 +119,12 @@
         <div class="list-group list-group-flush">
             {% for question in exam.questions.all %}
             <div class="list-group-item d-flex justify-content-between align-items-center py-2">
-                <div class="me-3">
+                <div class="form-check me-2">
+                    <input class="form-check-input qcheck" type="checkbox"
+                           data-qid="{{ question.id }}" data-exam="{{ exam.id }}"
+                           aria-label="选择题目">
+                </div>
+                <div class="me-3 flex-grow-1">
                     <span class="badge bg-secondary">{{ question.get_question_type_display }}</span>
                     <span class="text-muted small ms-1">{{ question.points }} 分</span>
                     {% for kp in question.knowledge_points.all %}
@@ -122,6 +136,19 @@
                         质量{{ question.quality_verdict }}{% if question.quality_score %} {{ question.quality_score }}{% endif %}
                     </span>
                     {% endif %}
+                    {% with cal=question_calibration|stat_get:question.id qstats=question_stats|stat_get:question.id %}
+                    {% if cal.verdict %}
+                    <span class="badge {% if cal.verdict == '偏简单' %}bg-info text-dark{% else %}bg-danger{% endif %} ms-1"
+                          title="样本 {{ qstats.total }} 份作答 · 正确率 {{ qstats.rate }}%——数据提示难度可能{{ cal.verdict }}">
+                        {{ cal.verdict }} {{ qstats.rate }}%
+                    </span>
+                    <button type="button" class="btn btn-sm btn-link p-0 ms-1 text-decoration-none"
+                            onclick="adoptDifficulty({{ question.id }}, '{{ cal.new_difficulty }}')"
+                            title="一键采纳：难度调整为 {{ cal.new_difficulty }}">
+                        采纳
+                    </button>
+                    {% endif %}
+                    {% endwith %}
                     <span class="d-inline-block ms-2">{{ question.question_text|truncatechars:80 }}</span>
                 </div>
                 <div class="btn-group">
@@ -484,6 +511,114 @@
         if (status.failed) message += `，${status.failed} 题失败`;
         alert(message);
         preserveStateAndReload();
+    }
+
+    // ---- 批量操作（T44：删除所选 / 批量 AI 修改）----
+    function selectedQuestions(examId) {
+        return [...document.querySelectorAll(`.qcheck[data-exam="${examId}"]:checked`)]
+            .map(c => parseInt(c.dataset.qid, 10));
+    }
+
+    async function bulkDeleteQuestions(examId) {
+        const ids = selectedQuestions(examId);
+        if (!ids.length) { alert('请先勾选要删除的题目'); return; }
+        if (!confirm(`确认删除选中的 ${ids.length} 道题目？此操作不可撤销。`)) return;
+        try {
+            const resp = await fetch(`/examination/manage/${examId}/questions/bulk-delete/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({ids: ids})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                alert(data.message || '已删除');
+                preserveStateAndReload();
+            } else {
+                alert(data.error || '删除失败');
+            }
+        } catch (e) {
+            alert('请求失败，请重试');
+        }
+    }
+
+    async function bulkAiModifyFlow(examId) {
+        const ids = selectedQuestions(examId);
+        if (!ids.length) { alert('请先勾选要修改的题目'); return; }
+        const instruction = prompt(
+            `将对选中的 ${ids.length} 道题目执行同一条修改指令，例如：\n"题干更口语化，选项表述更清楚"`);
+        if (!instruction || !instruction.trim()) return;
+        const badge = document.getElementById('genBadge' + examId);
+        badge.textContent = '⏳ 批量修改中…';
+        try {
+            const resp = await fetch(`/examination/api/${examId}/questions/bulk-ai-modify/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({ids: ids, instruction: instruction.trim()})
+            });
+            const data = await resp.json();
+            if (!data.success) {
+                badge.textContent = '';
+                alert('启动失败: ' + (data.error || '请确认已配置 AI 密钥'));
+                return;
+            }
+            if (data.queued) {
+                await pollBulkModify(examId, badge);
+            } else {
+                finishBulkModify(data.status, badge);
+            }
+        } catch (e) {
+            badge.textContent = '';
+            alert('请求失败，请重试');
+        }
+    }
+
+    async function pollBulkModify(examId, badge) {
+        for (let i = 0; i < 240; i++) {
+            await new Promise(r => setTimeout(r, 3000));
+            try {
+                const resp = await fetch(`/examination/api/${examId}/bulk-modify-status/`);
+                const data = await resp.json();
+                const status = data.status || 'none';
+                if (status === 'done') { finishBulkModify(data, badge); return; }
+                if (status === 'error') {
+                    badge.textContent = '';
+                    alert('批量修改失败: ' + (data.error || '请重试'));
+                    return;
+                }
+                if (status === 'retrying') badge.textContent = '⏳ 批量修改中（重试）…';
+            } catch (e) { /* transient — keep polling */ }
+        }
+        badge.textContent = '';
+        alert('批量修改超时，请稍后查看站内通知');
+    }
+
+    function finishBulkModify(status, badge) {
+        badge.textContent = '';
+        let message = `批量修改完成：${status.modified || 0} 成功`;
+        if (status.failed) message += `，${status.failed} 失败`;
+        if (status.skipped) message += `，${status.skipped} 跳过`;
+        alert(message);
+        preserveStateAndReload();
+    }
+
+    // ---- 难度校准采纳（T37：人工确认制）----
+    async function adoptDifficulty(questionId, difficulty) {
+        try {
+            const resp = await fetch(`/examination/api/questions/${questionId}/difficulty-adopt/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({difficulty: difficulty})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                alert(data.message);
+                preserveStateAndReload();
+            } else {
+                alert(data.error || '调整失败');
+            }
+        } catch (e) {
+            alert('请求失败，请重试');
+        }
     }
 </script>
 {% endblock %}

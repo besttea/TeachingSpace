@@ -13,17 +13,24 @@
 
     <div class="card">
         <div class="card-body">
-            <form method="post">
+            <form method="post" id="examForm" onsubmit="return validateExamForm(event)">
                 {% csrf_token %}
                 <div class="mb-3">
                     <label class="form-label" for="title">考试标题 <span class="text-danger">*</span></label>
                     <input type="text" class="form-control" id="title" name="title"
                            placeholder="例如：Python 基础期中考试" maxlength="200" required>
+                    <div class="form-check form-switch mt-1">
+                        <input class="form-check-input" type="checkbox" id="autoDescribe" checked>
+                        <label class="form-check-label small text-muted" for="autoDescribe">
+                            标题输入完成后 AI 自动补全说明（可关闭）
+                        </label>
+                    </div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="description">考试说明</label>
                     <textarea class="form-control" id="description" name="description" rows="2"
                               placeholder="对学生的考试说明（可选）"></textarea>
+                    <div class="form-text small" id="describeStatus"></div>
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="course_id">关联课程（可选）</label>
@@ -37,6 +44,7 @@
                         关联后 AI 生成将按该课程的<strong>知识点库</strong>逐知识点出题（一题一知识点，题与题不重复）；
                         不关联则按考试标题自主发挥。
                     </div>
+                    <div class="form-text" id="kpInfo" style="display:none;"></div>
                 </div>
                 <div class="row">
                     <div class="col-md-4 mb-3">
@@ -84,4 +92,77 @@
         </div>
     </div>
 </div>
+
+<script>
+    // ---- T43 表单体验：AI 补全描述 / 课程知识点联动 / 前端即时校验 ----
+    const titleInput = document.getElementById('title');
+    const descInput = document.getElementById('description');
+    const describeStatus = document.getElementById('describeStatus');
+
+    // ① 标题失焦 → AI 补全（仅当开启且说明为空）
+    titleInput.addEventListener('blur', async () => {
+        if (!document.getElementById('autoDescribe').checked) return;
+        const title = titleInput.value.trim();
+        if (!title || descInput.value.trim()) return;
+        describeStatus.textContent = '⏳ AI 正在补全说明…';
+        describeStatus.className = 'form-text small text-muted';
+        try {
+            const resp = await fetch('/examination/api/exam-describe/', {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({title: title})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                descInput.value = data.description;
+                describeStatus.textContent = '已自动补全，可修改';
+                describeStatus.className = 'form-text small text-success';
+            } else {
+                describeStatus.textContent = '自动补全不可用，请手动填写';
+                describeStatus.className = 'form-text small text-muted';
+            }
+        } catch (e) {
+            describeStatus.textContent = '';
+        }
+    });
+
+    // ② 选择课程 → 即时显示该课程知识点数量与预览链接
+    const courseSelect = document.getElementById('course_id');
+    const kpInfo = document.getElementById('kpInfo');
+    courseSelect.addEventListener('change', async () => {
+        const courseId = courseSelect.value;
+        if (!courseId) { kpInfo.style.display = 'none'; return; }
+        try {
+            const resp = await fetch(`/examination/api/exam-course-kp-info/?course_id=${courseId}`);
+            const data = await resp.json();
+            if (data.success && data.count) {
+                const preview = data.titles.length
+                    ? '：' + data.titles.join('、') + (data.count > data.titles.length ? ' 等' : '')
+                    : '';
+                kpInfo.innerHTML = `该课程有 <strong>${data.count}</strong> 个知识点${preview}。<a href="${data.preview_url}" target="_blank">预览知识点库 →</a>`;
+                kpInfo.style.display = 'block';
+            } else {
+                kpInfo.innerHTML = '该课程暂无知识点——建议先在课程管理页「AI 提炼知识点」，AI 生成题目将按知识点出题。';
+                kpInfo.style.display = 'block';
+            }
+        } catch (e) { kpInfo.style.display = 'none'; }
+    });
+
+    // ③ 提交前即时校验（与服务端范围一致）
+    function validateExamForm(event) {
+        const duration = parseInt(document.getElementById('duration_minutes').value, 10);
+        const passing = parseInt(document.getElementById('passing_score').value, 10);
+        const attempts = parseInt(document.getElementById('max_attempts').value, 10);
+        const errors = [];
+        if (!(duration >= 1 && duration <= 600)) errors.push('时长需在 1-600 分钟之间');
+        if (!(passing >= 0 && passing <= 100)) errors.push('通过线需在 0-100 之间');
+        if (!(attempts >= 1 && attempts <= 20)) errors.push('最大尝试次数需在 1-20 之间');
+        if (errors.length) {
+            event.preventDefault();
+            alert('请修正后再提交：\n- ' + errors.join('\n- '));
+            return false;
+        }
+        return true;
+    }
+</script>
 {% endblock %}

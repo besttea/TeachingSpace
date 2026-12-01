@@ -9,6 +9,7 @@ urlpatterns = [
     path('exercises/create/', views.exercise_create, name='exercise-create'),
     path('exercises/<int:pk>/edit/', views.exercise_edit, name='exercise-edit'),
     path('exercises/<int:pk>/delete/', views.exercise_delete, name='exercise-delete'),
+    path('api/exercises/bulk-delete/', views.exercises_bulk_delete, name='exercises-bulk-delete'),
     path('exercises/<slug:slug>/', views.ExerciseDetailView.as_view(), name='exercise-detail'),
 
     # Submission

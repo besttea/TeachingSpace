@@ -72,3 +72,15 @@ class InstructorSearchTests(InstructorSearchSetup):
             instructor=other, difficulty_level='beginner')
         response = self.client.get(reverse(self.URL), {'q': '别人的'})
         self.assertEqual(response.json()['groups'], [])
+
+
+class OnboardingBannerTests(InstructorSearchSetup):
+    """T42: first-visit instructor onboarding banner (closable, persisted
+    client-side via localStorage — server renders markup + dismiss logic)."""
+
+    def test_banner_rendered_on_dashboard(self):
+        response = self.client.get(reverse('learning:instructor-dashboard'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '新教师上手三步')
+        self.assertContains(response, 'onboardBanner')
+        self.assertContains(response, 'onboarding-dismissed')

@@ -106,6 +106,94 @@ def grade_exam_questions_task(self, exam_id: int):
                     link=reverse('examination:exam-review', args=[exam.id]))
 
 
+def _bulk_modify_status_key(exam_id):
+    return f'exam_bulk_modify_status:{exam_id}'
+
+
+def bulk_modify_status(exam_id) -> dict:
+    return cache.get(_bulk_modify_status_key(exam_id)) or {'status': 'none'}
+
+
+@shared_task(bind=True, max_retries=_MAX_RETRIES)
+def bulk_modify_questions_task(self, exam_id: int, question_ids, instruction: str):
+    """Batch AI modification of selected questions (plan v3 3.5): one
+    instruction applied per question; per-question failures are SKIPPED;
+    code questions stay sandbox-validated; scores recomputed once at the
+    end when any points changed."""
+    from .models import Exam
+
+    exam = Exam.objects.filter(pk=exam_id).first()
+    if exam is None:
+        return
+    question_ids = [int(i) for i in (question_ids or [])][:200]
+
+    cache.set(_bulk_modify_status_key(exam_id), {'status': 'running'}, _STATUS_TTL)
+    modified = 0
+    failed = 0
+    skipped = 0
+    points_changed = False
+    try:
+        from apps.ai_agents.examination_agent import ExaminationAgent
+        from .question_ai import (
+            apply_question, question_to_dict, recompute_exam_scores,
+            validate_code_question)
+
+        agent = ExaminationAgent()
+        for qid in question_ids:
+            question = exam.questions.filter(pk=qid).first()
+            if question is None:
+                skipped += 1
+                continue
+            try:
+                updated = agent.modify_question(
+                    question_to_dict(question), instruction)
+                if not isinstance(updated, dict) or not updated.get('text'):
+                    raise ValueError('AI 返回的修改结果无效')
+                if question.question_type == 'code':
+                    ok, message = validate_code_question(updated)
+                    if not ok:
+                        raise ValueError(message)
+                if updated.get('points') is not None and \
+                        int(updated.get('points')) != question.points:
+                    points_changed = True
+                apply_question(question, updated)
+                modified += 1
+            except Exception as e:
+                logger.warning('bulk modify: exam %s question %s failed: %s',
+                               exam_id, qid, e)
+                failed += 1
+
+        if points_changed:
+            recompute_exam_scores(exam)
+        cache.set(_bulk_modify_status_key(exam_id), {
+            'status': 'done',
+            'modified': modified,
+            'failed': failed,
+            'skipped': skipped,
+        }, _STATUS_TTL)
+        notify_task(exam.created_by,
+                    f'考试「{exam.title}」批量 AI 修改完成'
+                    f'（{modified} 成功，{failed} 失败，{skipped} 跳过）',
+                    link=reverse('examination:exam-review', args=[exam.id]))
+    except Exception as e:
+        logger.warning('bulk modify attempt %s failed: %s',
+                       self.request.retries + 1, e)
+        if self.request.retries < self.max_retries and not self.request.is_eager:
+            cache.set(_bulk_modify_status_key(exam_id), {
+                'status': 'retrying',
+                'error': str(e)[:200],
+            }, _STATUS_TTL)
+            raise self.retry(exc=e, countdown=_retry_countdown(self.request.retries))
+        logger.exception('bulk modify failed for exam %s', exam_id)
+        cache.set(_bulk_modify_status_key(exam_id), {
+            'status': 'error',
+            'error': str(e)[:200],
+        }, _STATUS_TTL)
+        notify_task(exam.created_by,
+                    f'考试「{exam.title}」批量 AI 修改失败：{str(e)[:120]}',
+                    link=reverse('examination:exam-review', args=[exam.id]))
+
+
 @shared_task(bind=True, max_retries=_MAX_RETRIES)
 def generate_exam_questions_task(self, exam_id: int, count: int = 10,
                                  difficulty: str = 'intermediate',

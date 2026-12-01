@@ -127,6 +127,27 @@ class WrongBookCollectionTests(WrongBookSetup):
         group = book['groups'][0]['kp_groups'][0]
         self.assertIsNone(group['kp'])
 
+    def test_review_link_via_kp_chapter(self):
+        """T46: a wrong item's KP → chapter → first published lesson."""
+        from apps.learning.models import Lesson
+        Lesson.objects.create(
+            chapter=self.chapter, title='列表单元', status='published', order=1)
+        exercise = self._exercise(self.kp, 'exreview')
+        Submission.objects.create(exercise=exercise, student=self.student,
+                                  code='x', status='failed')
+        book = wrong_book(self.student)
+        item = book['groups'][0]['kp_groups'][0]['items'][0]
+        self.assertIsNotNone(item['review_link'])
+        self.assertIn('/lessons/', item['review_link'][0])
+        self.assertIn('列表单元', item['review_link'][1])
+
+    def test_no_review_link_without_published_lesson(self):
+        exercise = self._exercise(self.kp, 'exnoreview')
+        Submission.objects.create(exercise=exercise, student=self.student,
+                                  code='x', status='failed')
+        item = wrong_book(self.student)['groups'][0]['kp_groups'][0]['items'][0]
+        self.assertIsNone(item['review_link'])
+
 
 class WrongBookArchiveTests(WrongBookSetup):
     def test_toggle_archives_and_restores(self):

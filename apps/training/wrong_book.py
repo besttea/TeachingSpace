@@ -106,6 +106,40 @@ def _item_course(item) -> object:
     return None
 
 
+def _review_links(items) -> dict:
+    """key → (url, label) for the course lesson to review, resolved through
+    the item's knowledge points (KP → chapter → first published lesson).
+    Fallback: no link when the KP chain has no chapter or published lesson."""
+    from django.urls import reverse
+    from apps.learning.models import KnowledgePoint, Lesson
+
+    kp_ids = {kp.id for item in items for kp in item['kps']}
+    if not kp_ids:
+        return {}
+
+    kps = KnowledgePoint.objects.filter(id__in=kp_ids).select_related('chapter')
+    chapter_ids = {kp.chapter_id for kp in kps if kp.chapter_id}
+    lessons = {}
+    if chapter_ids:
+        for lesson in (Lesson.objects
+                       .filter(chapter_id__in=chapter_ids, status='published')
+                       .order_by('chapter_id', 'order')):
+            lessons.setdefault(lesson.chapter_id, lesson)
+    kp_lesson = {kp.id: lessons.get(kp.chapter_id)
+                 for kp in kps if kp.chapter_id}
+
+    links = {}
+    for item in items:
+        for kp in item['kps']:
+            lesson = kp_lesson.get(kp.id)
+            if lesson is not None:
+                links[item['key']] = (
+                    reverse('learning:lesson-detail', args=[lesson.id]),
+                    f'复习「{lesson.title}」')
+                break
+    return links
+
+
 def wrong_book(student):
     """Grouped wrong-book view model::
 
@@ -117,12 +151,18 @@ def wrong_book(student):
 
     Active items are grouped by course (None course → 独立练习 group), then
     by knowledge point (no KP → 未绑定知识点 group); archived items are a
-    flat newest-first list shown collapsed on the page.
+    flat newest-first list shown collapsed on the page. Every item carries
+    a ``review_link`` (T46) — the course lesson to review via its KP's
+    chapter, when resolvable.
     """
     all_items = wrong_exercises(student) + wrong_exam_answers(student)
     archived = archived_keys(student)
     active = [item for item in all_items if item['key'] not in archived]
     done = [item for item in all_items if item['key'] in archived]
+
+    review = _review_links(active + done)
+    for item in active + done:
+        item['review_link'] = review.get(item['key'])
 
     course_map = OrderedDict()
     for item in active:

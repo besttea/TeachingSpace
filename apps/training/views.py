@@ -362,6 +362,40 @@ def exercise_delete(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
+def exercises_bulk_delete(request):
+    """Bulk-delete selected exercises (plan v3 3.5). Same protection as the
+    single delete: exercises with submission history require force=1."""
+    if not (request.user.is_staff or request.user.user_type == 'instructor'):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    try:
+        data = json.loads(request.body or '{}')
+        ids = list({int(i) for i in (data.get('ids') or [])})[:200]
+    except (TypeError, ValueError):
+        return JsonResponse({'error': '参数错误'}, status=400)
+    if not ids:
+        return JsonResponse({'error': '未选择练习'}, status=400)
+
+    force = str(data.get('force', '')) == '1'
+    exercises = Exercise.objects.filter(pk__in=ids)
+    protected = exercises.filter(submissions__isnull=False).distinct()
+
+    if protected.exists() and not force:
+        titles = list(protected.values_list('title', flat=True)[:5])
+        return JsonResponse({
+            'success': False,
+            'error': f'{protected.count()} 个练习已有提交历史，删除会连同学生提交记录一起移除',
+            'protected_titles': titles,
+        }, status=409)
+
+    deleted = exercises.count()
+    exercises.delete()  # cascades to submissions — report exercises only
+    return JsonResponse({'success': True, 'deleted': deleted,
+                         'message': f'已删除 {deleted} 个练习'})
+
+
+@login_required
+@require_http_methods(["POST"])
 @rate_limit('exercise_ai_draft', limit=20, window_seconds=3600)
 def exercise_ai_draft(request):
     """AI-generate an exercise draft for the create form (no DB save).
