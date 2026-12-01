@@ -5,6 +5,25 @@ All notable changes to the Python Learning Platform will be documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.6] - 2026-12-02
+
+### Added (考题库 QKV 索引 — v4 Phase 1，用户指示「AI 提取问题最重要」)
+- **规划成文**：`docs/QUESTION_BANK_PLAN.md`——考题库 AI 提取专项规划（问题诊断 5 条、QKV 定义、数据库设计、四阶段路线、风险护栏）
+- **`QuestionIndex` 表**（examination 0005）：一行一题的 QKV 索引——Q（题目本体 OneToOne）/ K（课程反规范化 + `kp_ids` 快照 + 难度）/ V（质量分快照 + **规范化指纹**（sha1 归一化题干+题型，跨卷查重 O(1) 入口）+ 作答统计）。索引非数据源：全部字段派生自既有表，信号保持新鲜，命令可全量重建
+- **信号同步三通道**（既有落库路径零改动）：`Question.post_save` → 行同步；`knowledge_points` m2m_changed → kp 快照刷新；`ExamAnswer.post_save` → 作答统计刷新（未评分不计数）
+- **`rebuild_question_index` 命令**：幂等全量重建（真实数据 27 题入索引）
+- **`apps/examination/question_bank.py` 查询层**（AI 提取统一入口）：`query_questions`（课程/知识点/难度/质量门槛/通过率带/排除列表）、`find_duplicates`（指纹命中）、`near_duplicates`（SequenceMatcher 兜底）、`stats_for`、`index_digest`（AI 注入用 Q+K+V 载荷）
+- 测试 13 个：信号同步/指纹刷新/m2m 快照/统计刷新/待评分不计数/全部查询条件/查重/重建幂等。无密钥环境全量 663 个快速测试通过
+
+### Added (题库一级化：题目跨考试复用 — v4 Phase 2)
+- **`Question.exam` 可空**（examination 0006）：题库题以 `exam=None` 存在；`Question.source_question` 自引用记录克隆出处（溯源链）
+- **`promote_to_bank`**：题目入库（指纹幂等——同指纹题库题已存在则复用，不产生副本）
+- **`use_in_exam`**：题库题克隆进任意考试（`_clone_question` 深拷贝题型详情行 + 难度 + 知识点 M2M；**不走 `save_generated_questions`**——其难度硬编码 medium 会丢失原难度）；非题库题拒绝入卷
+- **`promote_exam_to_bank --exam-id N`** 命令：整卷入库（新增/复用计数，幂等）
+- **零回归**：`exam.questions`（FK）自动排除题库题——判分/总分/全部既有视图不受影响；题库题课程回退取首个知识点（信号层）
+- **决策归档（真共享 vs 克隆）**：真共享（一题多卷引用）需把分值下沉 through 表并改动全部查询路径，收益与风险不成比例——采用「题库题 + 卷内克隆快照 + 出处链」语义，见 `docs/QUESTION_BANK_PLAN.md`
+- 测试 6 个：入库克隆完整性/指纹幂等/取用克隆/非题库题拒绝/bank_only 查询/命令幂等
+
 ## [1.4.5] - 2026-12-01
 
 ### Added (生成完成站内通知 — T40)

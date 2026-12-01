@@ -174,6 +174,9 @@ python manage.py generate_exercises --topic "Functions" --count 5 --difficulty i
 
 # Generate exam questions (saved as DRAFT — instructor must review/publish)
 python manage.py generate_exam --course python-basics --question-count 20 --settings=config.settings.development
+
+# Rebuild the QKV question index (v4 Phase 1 — idempotent full resync)
+python manage.py rebuild_question_index --settings=config.settings.development
 ```
 
 Planned (not yet implemented): `generate_video_script`, `render_manim_video`, `batch_generate_content`, `test_ai_agents`.
@@ -444,8 +447,9 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
 
 ### Examination App (✅ Implemented)
 - `Exam`: Timed assessments
-- `Question`: Base question model (polymorphic)
+- `Question`: Base question model (polymorphic) — `exam` nullable since v4 Phase 2 (bank questions = exam NULL, `source_question` provenance self-FK; `promote_to_bank`/`use_in_exam`/`promote_exam_to_bank` are the bank lifecycle, never share typed rows)
 - `MultipleChoiceQuestion`, `CodingQuestion`, `ShortAnswerQuestion`
+- `QuestionIndex`: QKV 索引（v4 Phase 1）——一题一行的 AI 提取查询面（Q 本体 / K 课程+kp 快照+难度 / V 质量+规范化指纹+作答统计），信号同步 + `rebuild_question_index` 重建；`apps/examination/question_bank.py` 是抽题统一入口（`query_questions`/`find_duplicates`/`near_duplicates`/`index_digest`），规划见 `docs/QUESTION_BANK_PLAN.md`
 - `ExamAttempt`: Student exam sessions
 - `Answer`: Student answers
 - `Certificate`: Generated PDFs

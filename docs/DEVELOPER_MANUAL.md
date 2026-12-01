@@ -376,6 +376,7 @@ BaseAgent（薄适配层，API 不变 + role 参数）
 - **多态题目**：`Question.get_specific_question()` 用显式 accessor 映射（曾因 `getattr` 拼写错误导致判断题整体失效——**新增题型时同步维护该映射与四个 OneToOne 的 prefetch 列表**）。
 - **判分**：选择/判断 `auto_grade()`；编程题沙箱执行测试用例；简答题有 AI 时自动评分，否则 `needs_review` 人工评阅（后台评阅后 `calculate_score()` 需手动重算——当前由管理员操作触发）。
 - **证书**：`certificate_download` 惰性生成 PDF（reportlab + STSong-Light CID 字体，中文无需字体文件）；验证码 32 位；公开验证页按码查询。生成流程：先建记录拿验证码（PDF 内嵌）→ 再生成文件。
+- **考题 QKV 索引（v4 Phase 1）**：`QuestionIndex`（examination 0005）一题一行——AI 提取的唯一查询面。**索引非数据源**：信号三通道同步（`Question.post_save` / kp `m2m_changed` / `ExamAnswer.post_save`），`rebuild_question_index` 命令可随时全量重建。抽题统一走 `apps/examination/question_bank.py`（`query_questions` / `find_duplicates` / `near_duplicates` / `index_digest`），过滤用真实列与 M2M join，**不要对 `kp_ids` JSON 快照做数据库查询**（后端差异）。规划全貌见 `docs/QUESTION_BANK_PLAN.md`。
 
 ### 6.5 异步任务（Celery）
 

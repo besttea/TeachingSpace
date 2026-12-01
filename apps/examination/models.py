@@ -82,9 +82,16 @@ class Question(models.Model):
     exam = models.ForeignKey(
         Exam,
         on_delete=models.CASCADE,
+        null=True,          # v4 Phase 2: bank questions live with exam=None
+        blank=True,
         related_name='questions',
         verbose_name="所属考试"
     )
+    # Bank provenance (v4 Phase 2): exam questions cloned from the bank
+    # remember their source — dedup/traceability across exams.
+    source_question = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='clones', verbose_name="来源题目（题库克隆）")
     question_type = models.CharField(
         max_length=20,
         choices=QUESTION_TYPES,
@@ -140,6 +147,60 @@ class Question(models.Model):
         if accessor:
             return getattr(self, accessor, None)
         return None
+
+
+class QuestionIndex(models.Model):
+    """QKV index row for one question (plan v4 Phase 1) — the single query
+    surface for AI question-bank extraction (docs/QUESTION_BANK_PLAN.md).
+
+    - Q: OneToOne to the question itself (canonical body via question_to_dict)
+    - K: course (denormalized) + kp_ids snapshot + difficulty
+    - V: quality snapshot + canonical fingerprint (cross-exam dedup entry
+      point) + answer statistics (signal-refreshed)
+
+    Synced by signals (post_save on Question / m2m_changed on
+    knowledge_points / post_save on ExamAnswer) and fully rebuildable via
+    the ``rebuild_question_index`` management command. This table is an
+    INDEX, never the source of truth — every field derives from elsewhere.
+    """
+    question = models.OneToOneField(
+        Question, on_delete=models.CASCADE, related_name='index_row',
+        verbose_name="题目")
+    course = models.ForeignKey(
+        Course, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', verbose_name="所属课程（反规范化）")
+    kp_ids = models.JSONField(default=list, blank=True, verbose_name="知识点 id 快照")
+    difficulty = models.CharField(
+        max_length=10, choices=Question.QUESTION_DIFFICULTY,
+        default='medium', verbose_name="难度")
+    quality_score = models.IntegerField(
+        null=True, blank=True, verbose_name="质量评分快照")
+    quality_verdict = models.CharField(
+        max_length=20, blank=True, verbose_name="质量结论快照")
+    fingerprint = models.CharField(
+        max_length=64, db_index=True, verbose_name="规范化指纹（题干+题型）")
+    answer_total = models.IntegerField(default=0, verbose_name="作答样本数")
+    answer_correct = models.IntegerField(default=0, verbose_name="作答正确数")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
+
+    class Meta:
+        db_table = 'question_index'
+        verbose_name = "题目索引（QKV）"
+        verbose_name_plural = "题目索引（QKV）"
+        indexes = [
+            models.Index(fields=['course', 'difficulty']),
+            models.Index(fields=['quality_score']),
+        ]
+
+    @property
+    def pass_rate(self):
+        """Correct rate in percent (None when no graded answers)."""
+        if not self.answer_total:
+            return None
+        return round(self.answer_correct * 100 / self.answer_total)
+
+    def __str__(self):
+        return f'Q#{self.question_id} {self.question.question_text[:30]}'
 
 
 class MultipleChoiceQuestion(models.Model):
