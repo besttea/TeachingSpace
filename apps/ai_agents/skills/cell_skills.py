@@ -18,6 +18,7 @@ from ..harness import HarnessCore
 from ..image_backends import generate_seedream_image
 from ..skill_config import skill_params
 from ..video_backends import generate_seedance_video
+from apps.core.credentials_db import doubao_token
 from .base import Skill
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,7 @@ class ImageSkill(Skill):
             result = generate_seedream_image(
                 prompt=description, model=model, size=params['size'],
                 watermark=params['watermark'],
-                token=getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''),
+                token=doubao_token(),
                 base_url=getattr(settings, 'DOUBAO_IMAGE_BASE_URL', ''))
             if result.get('success'):
                 return {**result, 'backend': 'doubao_seedream',
@@ -222,7 +223,7 @@ class VideoSkill(Skill):
                 ratio=params['ratio'], duration=params['seedance_duration'],
                 watermark=params['watermark'],
                 timeout=params['seedance_timeout'],
-                token=getattr(settings, 'DOUBAO_VIDEO_API_KEY', ''),
+                token=doubao_token(),
                 base_url=getattr(settings, 'DOUBAO_VIDEO_BASE_URL', ''))
             if result.get('success'):
                 return {**result, 'backend': 'doubao_seedance', 'topic': topic}

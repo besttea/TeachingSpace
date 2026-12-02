@@ -63,13 +63,21 @@ def provider_name() -> str:
 
 
 def api_key() -> str:
-    """API key of the active provider (e.g. from the deepseek_Api env var)."""
-    return active_provider().get('api_key', '') or ''
+    """API key of the active provider (env first, then the settings-page
+    DB credential layer — see apps.core.credentials_db)."""
+    from apps.core.credentials_db import credential
+
+    env_key = active_provider().get('api_key', '') or ''
+    return credential(provider_name(), 'api_key', env_key)
 
 
 def base_url() -> str:
-    """Base URL of the active provider ('' = official endpoint)."""
-    return active_provider().get('base_url', '') or ''
+    """Base URL of the active provider ('' = official endpoint; env first,
+    DB credential fallback)."""
+    from apps.core.credentials_db import credential
+
+    env_url = active_provider().get('base_url', '') or ''
+    return credential(provider_name(), 'base_url', env_url)
 
 
 def ai_models_override() -> dict:

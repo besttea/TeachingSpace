@@ -527,6 +527,23 @@ def settings_view(request):
             except (TypeError, ValueError):
                 pass
 
+            # ---- API 密钥（仅管理员）：env 优先，DB 兜底；留空保持不变；
+            # 页面永不明文回显（user request 2026-12-02：上线后无 token 入口）
+            from apps.core.credentials_db import set_ai_credentials
+            set_ai_credentials({
+                'anthropic': {
+                    'api_key': request.POST.get('cred_anthropic_key', ''),
+                    'base_url': request.POST.get('cred_anthropic_base_url', ''),
+                },
+                'deepseek': {
+                    'api_key': request.POST.get('cred_deepseek_key', ''),
+                    'base_url': request.POST.get('cred_deepseek_base_url', ''),
+                },
+                'doubao': {
+                    'token': request.POST.get('cred_doubao_token', ''),
+                },
+            })
+
         messages.success(request, '设置已保存')
         return redirect('accounts:settings')
 
@@ -629,6 +646,37 @@ def settings_view(request):
         context['ai_cost_current'] = get_platform_setting(
             'ai_cost_limit_daily',
             getattr(settings, 'AI_COST_LIMIT_DAILY', 50.0))
+
+        # API 密钥卡：只回传「是否已配置」状态（含 env/DB 两层），
+        # 绝不明文回显密钥本身。
+        from apps.core.credentials_db import credential
+        from apps.ai_agents import ai_config
+
+        providers = ai_config.providers()
+        active = ai_config.provider_name()
+
+        def provider_key(name, field):
+            env_value = providers.get(name, {}).get(field, '') or ''
+            return bool(credential(name, field, env_value))
+
+        context['cred_status'] = {
+            'anthropic': {
+                'api_key': provider_key('anthropic', 'api_key'),
+                'base_url': bool(credential('anthropic', 'base_url')),
+                'active': active == 'anthropic',
+            },
+            'deepseek': {
+                'api_key': provider_key('deepseek', 'api_key'),
+                'base_url': bool(credential('deepseek', 'base_url')),
+                'active': active == 'deepseek',
+            },
+            'doubao': {
+                'token': bool(credential(
+                    'doubao', 'token',
+                    getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''))),
+                'active': False,
+            },
+        }
 
     return render(request, 'accounts/settings.html', context)
 

@@ -60,6 +60,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ExamSkill spec 模式**：配置非空时**跳过题型分布 planner**，按配置逐题生成；每题分值**服务端强制**（提示词声明 + 落库覆盖模型返回值）；非法题型/数量/分值（>100）静默剔除
 - 测试 10 个：spec 模式跳过 planner 与分值强制/归一化剔除/空配置走 planner/任务持久化与读取/端点归一化/表单保存与编辑预填/弹窗预填
 
+### Added (设置页 API 密钥配置 — T62，用户反馈)
+- 用户反馈：**参数设置只有模型选择、没有 API token 输入，上线后无法直接使用**（此前「密钥只读 .env」设计导致运维必须改文件重启服务）
+- `apps/core/credentials_db.py`：`ai_credentials` PlatformSetting 存储 Anthropic/DeepSeek 的 api_key+base_url 与豆包 token——**env 优先、DB 兜底**（操作员可用环境变量锁死密钥；env 为空时网页配置即时生效，无需重启）
+- 消费点全部 DB 感知：`ai_config.api_key()/base_url()`、豆包生图/生视频 token（cell_skills 与学习页单元格 AI 门槛）
+- 设置页新增「**API 密钥**」卡（仅管理员可见）：密码框输入、**永不明文回显**（只显示已配置/未配置状态）、留空保持不变、保存即生效
+- 测试 9 个：env 优先/留空保持/豆包回退/api_key 兜底/管理员可见与教师不可见不可存/保存持久化
+
 ## [1.4.5] - 2026-12-01
 
 ### Added (生成完成站内通知 — T40)

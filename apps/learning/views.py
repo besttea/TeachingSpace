@@ -1591,9 +1591,9 @@ def _cell_image_ai_guard(request, cell):
     """
     if not _can_edit_lesson(request.user, cell.lesson):
         return JsonResponse({'error': 'Permission denied'}, status=403)
-    from django.conf import settings
     from apps.ai_agents.ai_config import is_configured
-    if not is_configured() and not getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''):
+    from apps.core.credentials_db import doubao_token
+    if not is_configured() and not doubao_token():
         return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
     return None
 
@@ -1607,9 +1607,9 @@ def _cell_video_ai_guard(request, cell):
     """
     if not _can_edit_lesson(request.user, cell.lesson):
         return JsonResponse({'error': 'Permission denied'}, status=403)
-    from django.conf import settings
     from apps.ai_agents.ai_config import is_configured
-    if not is_configured() and not getattr(settings, 'DOUBAO_VIDEO_API_KEY', ''):
+    from apps.core.credentials_db import doubao_token
+    if not is_configured() and not doubao_token():
         return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
     return None
 

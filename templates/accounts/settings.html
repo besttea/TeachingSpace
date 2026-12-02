@@ -211,6 +211,55 @@
         {% if is_admin %}
         <div class="card shadow-sm mb-4 border-danger-subtle">
             <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-key"></i> API 密钥（仅管理员可见）</h5>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-light border small mb-3">
+                    密钥<strong>只在服务器保存、永不回显</strong>（下方只显示「是否已配置」状态）。
+                    留空 = 保持现有值；<strong>环境变量（.env）优先于此处设置</strong>——若 .env 已配置，
+                    本卡仅作展示。保存后即时生效，无需重启。
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <h6 class="text-muted">Anthropic（Claude 及兼容代理）{% if cred_status.anthropic.active %}<span class="badge bg-primary">当前使用</span>{% endif %}</h6>
+                        <label class="form-label small">API Key
+                            {% if cred_status.anthropic.api_key %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
+                        </label>
+                        <input type="password" class="form-control form-control-sm"
+                               name="cred_anthropic_key" autocomplete="new-password"
+                               placeholder="{% if cred_status.anthropic.api_key %}已配置（留空保持不变）{% else %}sk-ant-…{% endif %}">
+                        <label class="form-label small mt-2">Base URL（可选，留空用官方端点）</label>
+                        <input type="text" class="form-control form-control-sm"
+                               name="cred_anthropic_base_url"
+                               placeholder="{% if cred_status.anthropic.base_url %}已配置（留空保持不变）{% else %}https://…{% endif %}">
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="text-muted">DeepSeek{% if cred_status.deepseek.active %}<span class="badge bg-primary">当前使用</span>{% endif %}</h6>
+                        <label class="form-label small">API Key
+                            {% if cred_status.deepseek.api_key %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
+                        </label>
+                        <input type="password" class="form-control form-control-sm"
+                               name="cred_deepseek_key" autocomplete="new-password"
+                               placeholder="{% if cred_status.deepseek.api_key %}已配置（留空保持不变）{% else %}sk-…{% endif %}">
+                        <label class="form-label small mt-2">Base URL（可选，留空用官方端点）</label>
+                        <input type="text" class="form-control form-control-sm"
+                               name="cred_deepseek_base_url"
+                               placeholder="{% if cred_status.deepseek.base_url %}已配置（留空保持不变）{% else %}https://…{% endif %}">
+                    </div>
+                    <div class="col-md-6">
+                        <h6 class="text-muted">豆包（Seedream 生图 / Seedance 生视频共用）</h6>
+                        <label class="form-label small">Token
+                            {% if cred_status.doubao.token %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
+                        </label>
+                        <input type="password" class="form-control form-control-sm"
+                               name="cred_doubao_token" autocomplete="new-password"
+                               placeholder="{% if cred_status.doubao.token %}已配置（留空保持不变）{% else %}豆包火山方舟 token…{% endif %}">
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card shadow-sm mb-4 border-danger-subtle">
+            <div class="card-header bg-white">
                 <h5 class="mb-0"><i class="bi bi-shield-lock"></i> 全局参数（管理员）</h5>
             </div>
             <div class="card-body">
