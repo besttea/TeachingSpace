@@ -42,6 +42,9 @@ class KnowledgeSkill(Skill):
     def extract(self, chapter_title, chapter_text='', source_material='') -> list:
         """Extract the chapter's knowledge points. Never raises."""
         params = self.params
+        # 每小节提炼上限（2026-12-03 逐小节提炼）：小节级调用优先用
+        # max_points_per_section，兼容旧配置仅设 per_chapter 的场景
+        _cap = params.get('max_points_per_section') or params['max_points_per_chapter']
         cap = params['chapter_char_cap']
         text_block = (chapter_text or '').strip()[:cap]
         material_block = (source_material or '').strip()[:cap]
@@ -63,7 +66,7 @@ class KnowledgeSkill(Skill):
                 f'（由浅入深，彼此独立、不重叠）。')
         prompt += (
             f'\n\nReturn JSON ONLY:\n{_CONTRACT}\n'
-            f'At most {params["max_points_per_chapter"]} points; '
+            f'At most {_cap} points; '
             f'difficulty must be one of beginner/intermediate/advanced.')
 
         try:
@@ -96,4 +99,4 @@ class KnowledgeSkill(Skill):
                 'description': str(point.get('description', '')).strip()[:500],
                 'difficulty': difficulty,
             })
-        return cleaned[:params['max_points_per_chapter']]
+        return cleaned[:_cap]

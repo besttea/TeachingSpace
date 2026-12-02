@@ -231,14 +231,16 @@ def generate_lesson_cells_task(self, lesson_id: int):
 
 @shared_task(bind=True, max_retries=_MAX_RETRIES)
 def extract_knowledge_points_task(self, course_id: int):
-    """AI-extract knowledge points from a course's chapters (one worker
-    request per chapter) and merge them into the knowledge-point DB.
+    """AI-extract knowledge points from a course — one worker request per
+    SECTION (小节/课程单元), not per chapter (user feedback 2026-12-03:
+    每章每个小节都要总结; chapter-level extraction missed finer points).
 
-    Grounding chain per chapter: lesson text cells → ClassLib related
-    sections (find_related_sections) → autonomous model knowledge when
-    neither exists (user feedback 2026-09-17: ClassLib + 自主发挥并重).
-    Near-duplicates of existing points are skipped. Progress is published
-    to the cache (kp_extract_status:<course_id>) for the instructor UI.
+    Grounding chain per section: the section's text cells → ClassLib
+    related sections (find_related_sections) → autonomous model knowledge
+    when neither exists. A chapter with NO sections falls back to one
+    chapter-level call (autonomous by chapter title) so every 章/小节 is
+    covered. Near-duplicates of existing points are skipped. Progress is
+    published to the cache (kp_extract_status:<course_id>).
     """
     from apps.learning.models import Course, KnowledgePoint
 
@@ -267,61 +269,77 @@ def extract_knowledge_points_task(self, course_id: int):
             'title', flat=True))
         created = 0
         duplicates = 0
-        processed = 0
+        sections_processed = 0
+        chapters_processed = 0
+
+        def _lesson_text(lesson) -> str:
+            parts = []
+            for cell in lesson.cells.all().order_by('order'):
+                if cell.cell_type == 'text':
+                    markdown = (cell.data or {}).get('markdown', '')
+                    if markdown:
+                        parts.append(markdown)
+            return '\n\n'.join(parts).strip()
 
         for chapter in chapters:
-            text_parts = []
-            for lesson in chapter.lessons.all().order_by('order'):
-                for cell in lesson.cells.all().order_by('order'):
-                    if cell.cell_type == 'text':
-                        markdown = cell.data.get('markdown', '')
-                        if markdown:
-                            text_parts.append(markdown)
-            chapter_text = '\n\n'.join(text_parts).strip()
+            lessons = list(chapter.lessons.all().order_by('order'))
+            # (section title, text, owning chapter)
+            if not lessons:
+                sections = [(chapter.title, '', chapter)]
+            else:
+                sections = [(lesson.title, _lesson_text(lesson), chapter)
+                            for lesson in lessons]
+            chapter_ok = False
 
-            source_material = ''
-            if len(chapter_text) < 200:
-                # thin or empty lesson content — ground in ClassLib first
-                source_material = find_related_sections(
-                    f'{course.title} {chapter.title}',
-                    source_notebook=course.classlib_source or None)
+            for section_title, section_text, chapter_obj in sections:
+                source_material = ''
+                if len(section_text) < 200:
+                    # thin or empty section content — ground in ClassLib first
+                    source_material = find_related_sections(
+                        f'{course.title} {chapter.title} {section_title}',
+                        source_notebook=course.classlib_source or None)
 
-            try:
-                points = skill.extract(
-                    chapter.title, chapter_text, source_material)
-            except Exception as e:
-                logger.warning('chapter %r extraction failed: %s',
-                               chapter.title, e)
-                continue
-            processed += 1
-
-            for point in points:
-                title = point['title']
-                if params['dedup_enabled'] and is_near_duplicate(
-                        title, existing_titles, params['dedup_threshold']):
-                    duplicates += 1
-                    continue
                 try:
-                    with transaction.atomic():
-                        KnowledgePoint.objects.create(
-                            course=course,
-                            chapter=chapter,
-                            title=title,
-                            description=point['description'],
-                            difficulty=point['difficulty'],
-                            order=(course.knowledge_points.count()
-                                   + created + duplicates + 1),
-                            created_by=course.instructor,
-                        )
-                    created += 1
-                    existing_titles.append(title)
-                except IntegrityError:
-                    duplicates += 1
+                    points = skill.extract(
+                        section_title, section_text, source_material)
+                except Exception as e:
+                    logger.warning('section %r extraction failed: %s',
+                                   section_title, e)
+                    continue
+                sections_processed += 1
+                chapter_ok = True
+
+                for point in points:
+                    title = point['title']
+                    if params['dedup_enabled'] and is_near_duplicate(
+                            title, existing_titles, params['dedup_threshold']):
+                        duplicates += 1
+                        continue
+                    try:
+                        with transaction.atomic():
+                            KnowledgePoint.objects.create(
+                                course=course,
+                                chapter=chapter_obj,
+                                title=title,
+                                description=point['description'],
+                                difficulty=point['difficulty'],
+                                order=(course.knowledge_points.count()
+                                       + created + duplicates + 1),
+                                created_by=course.instructor,
+                            )
+                        created += 1
+                        existing_titles.append(title)
+                    except IntegrityError:
+                        duplicates += 1
+
+            if chapter_ok:
+                chapters_processed += 1
 
         cache.set(_kp_status_key(course_id), {
             'status': 'done',
             'points_created': created,
-            'chapters_processed': processed,
+            'chapters_processed': chapters_processed,
+            'sections_processed': sections_processed,
             'duplicates_skipped': duplicates,
         }, _STATUS_TTL)
         notify_task(course.instructor,

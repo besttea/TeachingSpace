@@ -70,7 +70,8 @@ DEFAULTS = {
     'knowledge_extraction': {
         'temperature': 0.2,
         'max_tokens': 800,
-        'max_points_per_chapter': 8,
+        'max_points_per_chapter': 8,   # 每章上限（章节级兜底调用）
+        'max_points_per_section': 5,   # 每小节上限（2026-12-03 逐小节提炼）
         'chapter_char_cap': 6000,   # teaching text truncated before the call
         'dedup_enabled': True,
         'dedup_threshold': 0.85,

@@ -174,12 +174,12 @@ class KPExtractTaskTests(TestCase):
             title='提炼课程', slug='kp-task', instructor=self.instructor,
             difficulty_level='beginner')
 
-    def _add_chapter(self, title, order, markdown=''):
+    def _add_chapter(self, title, order, markdown='', lesson_title='单元'):
         from .models import Cell
         chapter = Chapter.objects.create(course=self.course, title=title,
                                          order=order)
         if markdown:
-            lesson = Lesson.objects.create(chapter=chapter, title='单元',
+            lesson = Lesson.objects.create(chapter=chapter, title=lesson_title,
                                            order=1, status='published')
             Cell.objects.create(lesson=lesson, cell_type='text', order=0,
                                 data={'markdown': markdown})
@@ -189,17 +189,19 @@ class KPExtractTaskTests(TestCase):
     @mock.patch('apps.ai_agents.skills.KnowledgeSkill')
     def test_extract_merges_and_dedups_across_chapters(self, skill_cls, _find):
         from .tasks import extract_knowledge_points_task, kp_extract_status
-        self._add_chapter('第1章 列表', 1, '列表是可变的，支持索引。' * 20)
-        self._add_chapter('第2章 元组', 2, '元组是不可变的序列。' * 20)
+        self._add_chapter('第1章 列表', 1, '列表是可变的，支持索引。' * 20,
+                          lesson_title='1.1 列表')
+        self._add_chapter('第2章 元组', 2, '元组是不可变的序列。' * 20,
+                          lesson_title='2.1 元组')
         skill = skill_cls.return_value
 
-        def fake_extract(chapter_title, chapter_text='', source_material=''):
-            if chapter_title.startswith('第1章'):
+        def fake_extract(section_title, section_text='', source_material=''):
+            if section_title.startswith('1.1'):
                 return [{'title': '列表', 'description': 'x',
                          'difficulty': 'beginner'},
                         {'title': '列表推导式', 'description': 'x',
                          'difficulty': 'intermediate'}]
-            # 第2章: 一条与第1章重复, 一条新
+            # 2.1: 一条与上一节重复, 一条新
             return [{'title': '列表', 'description': 'x',
                      'difficulty': 'beginner'},
                     {'title': '元组不可变性', 'description': 'x',
@@ -212,15 +214,56 @@ class KPExtractTaskTests(TestCase):
         self.assertEqual(status['points_created'], 3)
         self.assertEqual(status['duplicates_skipped'], 1)
         self.assertEqual(status['chapters_processed'], 2)
+        self.assertEqual(status['sections_processed'], 2)
         titles = set(self.course.knowledge_points.values_list('title', flat=True))
         self.assertEqual(titles, {'列表', '列表推导式', '元组不可变性'})
+
+    @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
+    @mock.patch('apps.ai_agents.skills.KnowledgeSkill')
+    def test_every_section_is_extracted(self, skill_cls, _find):
+        """用户反馈：每章每个小节都要总结——同一章多个小节各自提炼，
+        无文本小节也按标题自主提炼，无小节章节走章节级兜底。"""
+        from .models import Cell, Lesson
+        from .tasks import extract_knowledge_points_task, kp_extract_status
+
+        chapter = Chapter.objects.create(course=self.course, title='第1章',
+                                         order=1)
+        for order, (title, markdown) in enumerate([
+                ('1.1 变量', '变量赋值与作用域。' * 30),
+                ('1.2 循环', ''),
+                ('1.3 函数', '函数定义与调用。' * 30)], start=1):
+            lesson = Lesson.objects.create(chapter=chapter, title=title,
+                                           order=order, status='published')
+            if markdown:
+                Cell.objects.create(lesson=lesson, cell_type='text', order=0,
+                                    data={'markdown': markdown})
+        Chapter.objects.create(course=self.course, title='第2章 空章', order=2)
+
+        skill = skill_cls.return_value
+
+        def fake_extract(section_title, section_text='', source_material=''):
+            # unique point per section (cross-section dedup must not eat them)
+            return [{'title': f'知识点-{section_title}', 'description': 'x',
+                     'difficulty': 'beginner'}]
+        skill.extract.side_effect = fake_extract
+
+        extract_knowledge_points_task.delay(self.course.id)
+        status = kp_extract_status(self.course.id)
+        self.assertEqual(status['sections_processed'], 4)  # 3 节 + 1 章节兜底
+        called_titles = sorted(call.args[0] for call in skill.extract.call_args_list)
+        self.assertEqual(called_titles,
+                         ['1.1 变量', '1.2 循环', '1.3 函数', '第2章 空章'])
+        # 每个小节的知识点都绑定到它所在的章节
+        chapter_points = self.course.knowledge_points.filter(
+            chapter__title='第1章').count()
+        self.assertEqual(chapter_points, 3)
 
     @mock.patch('apps.chat.notebook_tools.find_related_sections', return_value='')
     @mock.patch('apps.ai_agents.skills.KnowledgeSkill')
     def test_thin_chapter_grounds_in_classlib(self, skill_cls, find_mock):
         from .tasks import extract_knowledge_points_task
         find_mock.return_value = '【素材：第一课 · 1.1】\n数字常量……'
-        self._add_chapter('第1章 数字', 1, markdown='')  # no text cells
+        self._add_chapter('第1章 数字', 1, markdown='', lesson_title='1.1 数字')
         skill = skill_cls.return_value
         skill.extract.return_value = [{'title': '数字常量', 'description': 'x',
                                        'difficulty': 'beginner'}]

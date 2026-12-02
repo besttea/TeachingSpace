@@ -71,6 +71,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 修复：`learning._post_field`（JSON/表单双兼容解析）应用于课程发布与单元发布端点；`exam_publish` 同源修复（考试上线/下线同样受此病影响）
 - 回归测试 5 个：课程 JSON 下线/发布、单元 JSON 下线、表单 body 兼容、考试 JSON 下线
 
+### Changed (知识点提炼逐小节化 — T64，用户反馈)
+- 用户反馈：**AI 总结知识点应该每章每个小节都要总结**——原实现每章只调一次 AI（且受每章 8 条上限截断），小节级知识点被遗漏
+- 提炼任务改为**逐课程单元调用**：每个小节用「小节文本 → ClassLib 接地（文本 <200 字符时）→ 无内容按标题自主提炼」的完整接地链；无小节的章节走章节级兜底调用——**每章每小节都有总结**
+- 新增 `max_points_per_section` 旋钮（默认 5，兼容旧仅设 per_chapter 的配置）；跨小节去重保持；状态新增 `sections_processed`（`chapters_processed` 语义改为「至少一节提炼成功」）
+
 ## [1.4.5] - 2026-12-01
 
 ### Added (生成完成站内通知 — T40)
