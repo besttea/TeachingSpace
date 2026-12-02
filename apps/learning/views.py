@@ -730,7 +730,7 @@ def instructor_lesson_publish(request, pk):
     if not _can_edit_lesson(request.user, lesson):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     try:
-        action = (request.POST.get('action') or 'publish').strip()
+        action = (_post_field(request, 'action', 'publish') or 'publish').strip()
         lesson.status = 'published' if action == 'publish' else 'draft'
         lesson.save()
         bump_content_version()
@@ -758,6 +758,22 @@ def instructor_course_publish_all(request, slug):
     })
 
 
+def _post_field(request, key, default=''):
+    """Read one field from either a JSON or form-encoded POST body.
+
+    The frontend publish toggles use fetch() with a JSON body — for those
+    requests ``request.POST`` stays EMPTY and reading it silently yields
+    the default (user-reported: 点发布课程却没有结果)."""
+    if request.content_type == 'application/json':
+        try:
+            data = json.loads(request.body or '{}')
+            if isinstance(data, dict):
+                return data.get(key, default)
+        except ValueError:
+            pass
+    return request.POST.get(key, default)
+
+
 @login_required
 @require_http_methods(["POST"])
 def instructor_course_publish(request, slug):
@@ -766,7 +782,7 @@ def instructor_course_publish(request, slug):
     if not (request.user == course.instructor or request.user.is_staff):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     try:
-        action = (request.POST.get('action') or 'publish').strip()
+        action = (_post_field(request, 'action', 'publish') or 'publish').strip()
         course.is_published = (action == 'publish')
         course.save()
         bump_content_version()

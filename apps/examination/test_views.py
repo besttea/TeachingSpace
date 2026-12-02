@@ -501,6 +501,21 @@ class InstructorConsoleTests(TestCase):
         self.exam.refresh_from_db()
         self.assertTrue(self.exam.is_published)
 
+    def test_publish_honors_json_body(self):
+        """User-reported 点发布没有结果 (course publish): the frontend
+        fetch sends a JSON body — request.POST is empty for those and the
+        action silently defaulted. Regression for the exam toggle too."""
+        self.client.force_login(self.instructor)
+        self.exam.is_published = True
+        self.exam.save()
+        url = reverse('examination:exam-publish', args=[self.exam.id])
+        response = self.client.post(
+            url, data=json.dumps({'action': 'unpublish'}),
+            content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.exam.refresh_from_db()
+        self.assertFalse(self.exam.is_published)
+
     def test_publish_forbidden_for_non_creator(self):
         other = User.objects.create_user(
             username='other3', email='o3@example.com',

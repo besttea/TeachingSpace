@@ -958,7 +958,15 @@ def exam_publish(request, pk):
     exam = get_object_or_404(Exam, pk=pk)
     if not (request.user == exam.created_by or request.user.is_staff):
         return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
-    action = (request.POST.get('action') or 'publish').strip()
+    # fetch 发送 JSON body → request.POST 为空；统一解析（同 learning 侧
+    # 课程/单元发布按钮的修复：request.POST 读取在 JSON 请求下静默失效）
+    action = (request.POST.get('action') or '').strip()
+    if not action and request.content_type == 'application/json':
+        try:
+            action = (json.loads(request.body or '{}').get('action') or '')
+        except ValueError:
+            action = ''
+    action = action or 'publish'
     exam.is_published = (action == 'publish')
     exam.save()
     return JsonResponse({

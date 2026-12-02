@@ -494,3 +494,59 @@ class CourseCreateChapterCountTests(TestCase):
         self.assertRedirects(response, reverse(
             'learning:instructor-course-manage', args=[course.slug]))
         self.assertEqual(course.chapters.count(), 0)
+
+
+class PublishJsonBodyTests(TestCase):
+    """User-reported: 点发布课程却没有结果 — the frontend fetch sends a
+    JSON body, but the endpoints read request.POST which is EMPTY for JSON
+    requests, so the action silently defaulted to 'publish' (unpublish was
+    a no-op). Regression: JSON bodies must be honored."""
+
+    def setUp(self):
+        self.instructor = User.objects.create_user(
+            username='pub_teacher', email='pub@example.com',
+            password='StrongPass123!', user_type='instructor')
+        self.course = Course.objects.create(
+            title='发布测试课', slug='pub-test',
+            instructor=self.instructor, difficulty_level='beginner',
+            is_published=True)
+        chapter = Chapter.objects.create(course=self.course, title='第1章',
+                                         order=1)
+        self.lesson = Lesson.objects.create(
+            chapter=chapter, title='单元1', order=1, status='published')
+        self.client.force_login(self.instructor)
+
+    def _json_post(self, url, payload):
+        return self.client.post(url, data=json.dumps(payload),
+                                content_type='application/json')
+
+    def test_course_unpublish_via_json(self):
+        response = self._json_post(reverse(
+            'learning:instructor-course-publish', args=[self.course.slug]),
+            {'action': 'unpublish'})
+        self.assertEqual(response.status_code, 200)
+        self.course.refresh_from_db()
+        self.assertFalse(self.course.is_published)
+
+    def test_course_publish_via_json(self):
+        self.course.is_published = False
+        self.course.save()
+        self._json_post(reverse(
+            'learning:instructor-course-publish', args=[self.course.slug]),
+            {'action': 'publish'})
+        self.course.refresh_from_db()
+        self.assertTrue(self.course.is_published)
+
+    def test_lesson_unpublish_via_json(self):
+        self._json_post(reverse(
+            'learning:lesson-publish', args=[self.lesson.id]),
+            {'action': 'unpublish'})
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.status, 'draft')
+
+    def test_form_body_still_works(self):
+        self.client.post(reverse(
+            'learning:instructor-course-publish', args=[self.course.slug]),
+            {'action': 'unpublish'})
+        self.course.refresh_from_db()
+        self.assertFalse(self.course.is_published)
