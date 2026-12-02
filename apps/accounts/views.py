@@ -537,21 +537,28 @@ def settings_view(request):
             except (TypeError, ValueError):
                 pass
 
-            # ---- API 密钥（仅管理员）：env 优先，DB 兜底；留空保持不变；
-            # 页面永不明文回显（user request 2026-12-02：上线后无 token 入口）
+            # ---- 平台全局 API 密钥（仅管理员，按角色兜底）：env 优先于全局；
+            # 个人密钥优先于全局。留空保持不变；页面永不明文回显。
             from apps.core.credentials_db import set_ai_credentials
             set_ai_credentials({
-                'anthropic': {
-                    'api_key': request.POST.get('cred_anthropic_key', ''),
-                    'base_url': request.POST.get('cred_anthropic_base_url', ''),
+                'default': {
+                    'api_key': request.POST.get('cred_default_api_key', ''),
+                    'base_url': request.POST.get('cred_default_base_url', ''),
                 },
-                'deepseek': {
-                    'api_key': request.POST.get('cred_deepseek_key', ''),
-                    'base_url': request.POST.get('cred_deepseek_base_url', ''),
+                'planner': {
+                    'api_key': request.POST.get('cred_planner_api_key', ''),
+                    'base_url': request.POST.get('cred_planner_base_url', ''),
                 },
-                'doubao': {
-                    'token': request.POST.get('cred_doubao_token', ''),
+                'worker': {
+                    'api_key': request.POST.get('cred_worker_api_key', ''),
+                    'base_url': request.POST.get('cred_worker_base_url', ''),
                 },
+                'grader': {
+                    'api_key': request.POST.get('cred_grader_api_key', ''),
+                    'base_url': request.POST.get('cred_grader_base_url', ''),
+                },
+                'image': {'token': request.POST.get('cred_image_token', '')},
+                'video': {'token': request.POST.get('cred_video_token', '')},
             })
 
         messages.success(request, '设置已保存')
@@ -657,36 +664,23 @@ def settings_view(request):
             'ai_cost_limit_daily',
             getattr(settings, 'AI_COST_LIMIT_DAILY', 50.0))
 
-        # API 密钥卡：只回传「是否已配置」状态（含 env/DB 两层），
-        # 绝不明文回显密钥本身。
-        from apps.core.credentials_db import credential
+        # 平台全局密钥卡：只回传「是否已配置」状态（按角色），绝不明文回显。
+        from apps.core.credentials_db import TEXT_ROLES, role_credential
         from apps.ai_agents import ai_config
 
         providers = ai_config.providers()
         active = ai_config.provider_name()
-
-        def provider_key(name, field):
-            env_value = providers.get(name, {}).get(field, '') or ''
-            return bool(credential(name, field, env_value))
-
         context['cred_status'] = {
-            'anthropic': {
-                'api_key': provider_key('anthropic', 'api_key'),
-                'base_url': bool(credential('anthropic', 'base_url')),
-                'active': active == 'anthropic',
-            },
-            'deepseek': {
-                'api_key': provider_key('deepseek', 'api_key'),
-                'base_url': bool(credential('deepseek', 'base_url')),
-                'active': active == 'deepseek',
-            },
-            'doubao': {
-                'token': bool(credential(
-                    'doubao', 'token',
-                    getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''))),
-                'active': False,
-            },
+            role: {
+                'api_key': bool(role_credential(role, 'api_key')),
+                'base_url': bool(role_credential(role, 'base_url')),
+            }
+            for role in TEXT_ROLES
         }
+        context['cred_status_image'] = bool(role_credential('image', 'token'))
+        context['cred_status_video'] = bool(role_credential('video', 'token'))
+        context['cred_env_locked'] = bool(
+            providers.get(active, {}).get('api_key', ''))
 
     # 我的 API 密钥（教师 + 管理员）：个人层级状态，永不明文回显
     if is_instructor:
@@ -695,6 +689,23 @@ def settings_view(request):
             field: bool(user_credential(request.user, field))
             for field in USER_FIELDS
         }
+        context['user_cred_roles'] = [
+            {'label': '默认（聊天 / 兜底）', 'key_field': 'api_key',
+             'url_field': 'base_url'},
+            {'label': '规划（大纲 / 题型分布）', 'key_field': 'planner_api_key',
+             'url_field': 'planner_base_url'},
+            {'label': '生成（单元内容 / 习题 / 考题）',
+             'key_field': 'worker_api_key', 'url_field': 'worker_base_url'},
+            {'label': '评分（评分 / 校验）', 'key_field': 'grader_api_key',
+             'url_field': 'grader_base_url'},
+        ]
+    if is_admin:
+        context['cred_status_rows'] = [
+            {'role': 'default', 'label': '默认（聊天 / 兜底）'},
+            {'role': 'planner', 'label': '规划'},
+            {'role': 'worker', 'label': '生成'},
+            {'role': 'grader', 'label': '评分'},
+        ]
 
     return render(request, 'accounts/settings.html', context)
 

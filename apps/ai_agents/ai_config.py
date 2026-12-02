@@ -62,35 +62,48 @@ def provider_name() -> str:
     return getattr(settings, 'AI_PROVIDER', 'anthropic')
 
 
-def api_key() -> str:
-    """API key of the active provider — resolution order (2026-12-02
-    correction): the CURRENT USER's own key → env → admin DB fallback
-    (apps.core.credentials_db)."""
-    from apps.core.credentials_db import credential, current_ai_user, \
-        user_credential
+def _role_resolution(role: str) -> tuple:
+    """(api_key, base_url) for a text role via apps.core.credentials_db:
+    user role → user default → env → admin role → admin default."""
+    from apps.core.credentials_db import resolve_role_key
+    return resolve_role_key(
+        role,
+        env_key=active_provider().get('api_key', '') or '',
+        env_url=active_provider().get('base_url', '') or '')
 
-    user = current_ai_user()
-    if user is not None:
-        own = user_credential(user, 'api_key')
-        if own:
-            return own
-    env_key = active_provider().get('api_key', '') or ''
-    return credential(provider_name(), 'api_key', env_key)
+
+def role_api_key(role: str) -> str:
+    return _role_resolution(role)[0]
+
+
+def role_base_url(role: str) -> str:
+    return _role_resolution(role)[1]
+
+
+def api_key() -> str:
+    """API key of the active provider (default/chat role resolution)."""
+    return role_api_key('default')
 
 
 def base_url() -> str:
-    """Base URL of the active provider ('' = official endpoint). Same
-    resolution order as api_key(): user → env → admin DB."""
-    from apps.core.credentials_db import credential, current_ai_user, \
-        user_credential
+    """Base URL of the active provider ('' = official endpoint)."""
+    return role_base_url('default')
 
-    user = current_ai_user()
-    if user is not None:
-        own = user_credential(user, 'base_url')
-        if own:
-            return own
-    env_url = active_provider().get('base_url', '') or ''
-    return credential(provider_name(), 'base_url', env_url)
+
+def image_token() -> str:
+    """Effective image-generation token (user image → env → admin image)."""
+    from apps.core.credentials_db import resolve_image_token
+    from django.conf import settings
+    return resolve_image_token(
+        env_token=getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''))
+
+
+def video_token() -> str:
+    """Effective video-generation token (user video → env → admin video)."""
+    from apps.core.credentials_db import resolve_video_token
+    from django.conf import settings
+    return resolve_video_token(
+        env_token=getattr(settings, 'DOUBAO_VIDEO_API_KEY', ''))
 
 
 def ai_models_override() -> dict:

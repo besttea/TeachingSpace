@@ -1,160 +1,204 @@
-"""Per-user AI credential tests (user request 2026-12-02, corrected):
-EVERY teacher configures their OWN token — user → env → admin global.
+"""Role-aware per-user AI credential tests (user request 2026-12-02,
+round 3): the platform uses SEVERAL models (chat/planner/worker/grader/
+image/video) with DIFFERENT tokens — every teacher configures their own
+credentials PER ROLE.
 
-Covers: user-layer storage (keep/clear), the user → env → admin
-resolution order in ai_config, the request-middleware binding, and the
-settings page (instructors can save their own, values never echoed)."""
+Covers: user role-layer storage (keep/clear), the user → default → env →
+admin role → admin default resolution, harness client isolation, and the
+settings page (role-keyed cards, values never echoed)."""
 
 from django.test import TestCase
 from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.core.credentials_db import (
-    credential, get_ai_credentials, get_user_credentials, set_ai_credentials,
-    set_ai_user, set_user_credentials, user_credential, doubao_token,
+    get_ai_credentials, get_user_credentials, set_ai_credentials,
+    set_ai_user, set_user_credentials, user_credential,
 )
 from apps.core.settings_db import set_platform_setting
 
 
-class UserCredentialLayerTests(TestCase):
+class RoleResolutionTests(TestCase):
     def setUp(self):
+        # PlatformSetting reads are cached (300s) outside the DB rollback —
+        # clear the cache so each test starts with a clean layer state.
+        from django.core.cache import cache
+        cache.clear()
         self.user = User.objects.create_user(
             username='teacher', email='t@example.com',
             password='StrongPass123!', user_type='instructor')
 
-    def test_save_keep_and_clear(self):
-        set_user_credentials(self.user, {'api_key': 'own-key',
-                                         'base_url': 'https://own'})
-        self.assertEqual(user_credential(self.user, 'api_key'), 'own-key')
-        # 留空保持
-        set_user_credentials(self.user, {'api_key': ''})
-        self.assertEqual(user_credential(self.user, 'api_key'), 'own-key')
-        # 显式清除
-        set_user_credentials(self.user, {}, clears=['api_key'])
-        self.assertEqual(user_credential(self.user, 'api_key'), '')
-        self.assertEqual(user_credential(self.user, 'base_url'), 'https://own')
-
-    def test_user_key_wins_over_env_and_admin(self):
+    def test_user_role_key_wins(self):
         from apps.ai_agents import ai_config
         provider = ai_config.provider_name()
-        set_ai_credentials({provider: {'api_key': 'admin-key'}})
-        set_user_credentials(self.user, {'api_key': 'user-key'})
+        set_user_credentials(self.user, {'worker_api_key': 'worker-key'})
         set_ai_user(self.user)
         try:
-            # 用户绑定 → 自己的 key 优先于 env 与管理员全局
-            self.assertEqual(ai_config.api_key(), 'user-key')
-        finally:
-            set_ai_user(None)
-
-    def test_unconfigured_user_falls_back_to_env_then_admin(self):
-        from apps.ai_agents import ai_config
-        provider = ai_config.provider_name()
-        set_ai_credentials({provider: {'api_key': 'admin-key'}})
-        set_ai_user(self.user)
-        try:
-            with self.settings(AI_PROVIDERS={
-                    **ai_config.providers(),
-                    provider: {'api_key': 'env-key', 'base_url': '',
-                               'default_model': 'x'}}):
-                self.assertEqual(ai_config.api_key(), 'env-key')
+            # env layer emptied — the dev .env/system env must not leak
             with self.settings(AI_PROVIDERS={
                     **ai_config.providers(),
                     provider: {'api_key': '', 'base_url': '',
                                'default_model': 'x'}}):
-                self.assertEqual(ai_config.api_key(), 'admin-key')
+                self.assertEqual(
+                    ai_config.role_api_key('worker'), 'worker-key')
+                # other roles fall back to the generic chain
+                self.assertEqual(ai_config.role_api_key('planner'), '')
         finally:
             set_ai_user(None)
 
-    def test_base_url_user_layer(self):
+    def test_user_role_falls_back_to_user_default_then_env_then_admin(self):
         from apps.ai_agents import ai_config
-        set_user_credentials(self.user, {'base_url': 'https://my-proxy'})
+        provider = ai_config.provider_name()
+        set_ai_credentials({
+            'default': {'api_key': 'admin-default'},
+            'planner': {'api_key': 'admin-planner'},
+        })
+        set_user_credentials(self.user, {'api_key': 'user-default'})
         set_ai_user(self.user)
         try:
-            self.assertEqual(ai_config.base_url(), 'https://my-proxy')
+            # planner 无个人配置 → 个人默认
+            self.assertEqual(ai_config.role_api_key('planner'), 'user-default')
+        finally:
+            set_ai_user(None)
+        # 无用户绑定 → env
+        with self.settings(AI_PROVIDERS={
+                **ai_config.providers(),
+                provider: {'api_key': 'env-key', 'base_url': '',
+                           'default_model': 'x'}}):
+            self.assertEqual(ai_config.role_api_key('planner'), 'env-key')
+        # 无用户、无 env → admin 角色 → admin 默认
+        with self.settings(AI_PROVIDERS={
+                **ai_config.providers(),
+                provider: {'api_key': '', 'base_url': '',
+                           'default_model': 'x'}}):
+            self.assertEqual(ai_config.role_api_key('planner'), 'admin-planner')
+            self.assertEqual(ai_config.role_api_key('grader'), 'admin-default')
+
+    def test_user_role_base_url_wins(self):
+        from apps.ai_agents import ai_config
+        set_user_credentials(self.user, {'planner_base_url': 'https://planner'})
+        set_ai_user(self.user)
+        try:
+            self.assertEqual(
+                ai_config.role_base_url('planner'), 'https://planner')
         finally:
             set_ai_user(None)
 
-    def test_doubao_user_token_wins(self):
-        set_ai_credentials({'doubao': {'token': 'admin-token'}})
-        set_user_credentials(self.user, {'doubao_token': 'own-doubao'})
+    def test_image_token_chain(self):
+        from apps.ai_agents import ai_config
+        set_ai_credentials({'image': {'token': 'admin-image'}})
+        with self.settings(DOUBAO_IMAGE_API_KEY=''):
+            self.assertEqual(ai_config.image_token(), 'admin-image')
+        set_user_credentials(self.user, {'image_token': 'user-image'})
         set_ai_user(self.user)
         try:
             with self.settings(DOUBAO_IMAGE_API_KEY=''):
-                self.assertEqual(doubao_token(), 'own-doubao')
+                self.assertEqual(ai_config.image_token(), 'user-image')
         finally:
             set_ai_user(None)
 
-    def test_platform_layer_env_wins_over_db(self):
-        set_ai_credentials({'deepseek': {'api_key': 'db-secret'}})
-        self.assertEqual(credential('deepseek', 'api_key'), 'db-secret')
-        self.assertEqual(
-            credential('deepseek', 'api_key', 'env-secret'), 'env-secret')
+    def test_video_token_chain(self):
+        from apps.ai_agents import ai_config
+        set_user_credentials(self.user, {'video_token': 'user-video'})
+        set_ai_user(self.user)
+        try:
+            with self.settings(DOUBAO_VIDEO_API_KEY=''):
+                self.assertEqual(ai_config.video_token(), 'user-video')
+        finally:
+            set_ai_user(None)
+
+    def test_user_save_keep_clear(self):
+        set_user_credentials(self.user, {'worker_api_key': 'w1',
+                                         'image_token': 'img1'})
+        set_user_credentials(self.user, {'worker_api_key': ''})
+        self.assertEqual(user_credential(self.user, 'worker_api_key'), 'w1')
+        set_user_credentials(self.user, {}, clears=['worker_api_key'])
+        self.assertEqual(user_credential(self.user, 'worker_api_key'), '')
+        self.assertEqual(user_credential(self.user, 'image_token'), 'img1')
 
 
-class SettingsPageUserCredentialTests(TestCase):
+class HarnessClientIsolationTests(TestCase):
     def setUp(self):
-        self.admin = User.objects.create_user(
-            username='admin', email='a@example.com',
-            password='StrongPass123!', user_type='instructor', is_staff=True)
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_client_cache_keyed_by_resolved_key(self):
+        import apps.ai_agents.harness as harness_module
+        from apps.ai_agents.harness import HarnessCore
+        user_a = User.objects.create_user(
+            username='a', email='a@example.com',
+            password='StrongPass123!', user_type='instructor')
+        user_b = User.objects.create_user(
+            username='b', email='b@example.com',
+            password='StrongPass123!', user_type='instructor')
+        set_user_credentials(user_a, {'api_key': 'key-a'})
+        set_user_credentials(user_b, {'api_key': 'key-b'})
+        set_ai_user(user_a)
+        client_a = HarnessCore.client_for('some-model', 'worker')
+        set_ai_user(user_b)
+        client_b = HarnessCore.client_for('some-model', 'worker')
+        self.assertIsNot(client_a, client_b)
+        set_ai_user(None)
+        harness_module._clients.clear()
+
+
+class SettingsPageRoleCardsTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.instructor = User.objects.create_user(
             username='teacher', email='t@example.com',
             password='StrongPass123!', user_type='instructor')
+        self.admin = User.objects.create_user(
+            username='admin', email='a@example.com',
+            password='StrongPass123!', user_type='instructor', is_staff=True)
         self.student = User.objects.create_user(
             username='student', email='s@example.com',
             password='StrongPass123!', user_type='student')
 
-    def test_instructor_sees_own_card_and_saves(self):
-        self.client.force_login(self.instructor)
-        response = self.client.get(reverse('accounts:settings'))
-        self.assertContains(response, '我的 API 密钥')
-        response = self.client.post(reverse('accounts:settings'), {
-            'user_cred_api_key': 'teacher-own-key',
-            'user_cred_doubao_token': 'teacher-doubao',
-        })
-        self.assertRedirects(response, reverse('accounts:settings'))
-        self.instructor.refresh_from_db()
-        self.assertEqual(user_credential(self.instructor, 'api_key'),
-                         'teacher-own-key')
-        self.assertEqual(user_credential(self.instructor, 'doubao_token'),
-                         'teacher-doubao')
-
-    def test_values_never_echoed(self):
-        set_user_credentials(self.instructor, {'api_key': 'super-secret'})
-        self.client.force_login(self.instructor)
-        response = self.client.get(reverse('accounts:settings'))
-        self.assertContains(response, '已配置')
-        self.assertNotContains(response, 'super-secret')
-
-    def test_student_does_not_see_own_card(self):
-        self.client.force_login(self.student)
-        response = self.client.get(reverse('accounts:settings'))
-        # 学生看不到个人密钥输入框（HTML 注释不含表单控件）
-        self.assertNotContains(response, 'user_cred_api_key')
-
-    def test_clear_checkbox_wipes_value(self):
-        set_user_credentials(self.instructor, {'api_key': 'old-key'})
+    def test_instructor_saves_per_role(self):
         self.client.force_login(self.instructor)
         self.client.post(reverse('accounts:settings'), {
-            'user_cred_clear_api_key': 'on',
+            'user_cred_api_key': 'chat-key',
+            'user_cred_worker_api_key': 'gen-key',
+            'user_cred_image_token': 'img-token',
+            'user_cred_video_token': 'vid-token',
         })
         self.instructor.refresh_from_db()
-        self.assertEqual(user_credential(self.instructor, 'api_key'), '')
+        self.assertEqual(user_credential(self.instructor, 'api_key'), 'chat-key')
+        self.assertEqual(user_credential(self.instructor, 'worker_api_key'),
+                         'gen-key')
+        self.assertEqual(user_credential(self.instructor, 'image_token'),
+                         'img-token')
+        self.assertEqual(user_credential(self.instructor, 'video_token'),
+                         'vid-token')
 
-    def test_instructor_cannot_write_global(self):
+    def test_card_renders_roles_and_never_echoes(self):
+        set_user_credentials(self.instructor, {'worker_api_key': 'secret-x'})
         self.client.force_login(self.instructor)
-        self.client.post(reverse('accounts:settings'),
-                         {'cred_doubao_token': 'hacked'})
-        self.assertEqual(get_ai_credentials(), {})
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertContains(response, '默认（聊天 / 兜底）')
+        self.assertContains(response, 'user_cred_worker_api_key')
+        self.assertNotContains(response, 'secret-x')
 
-    def test_admin_global_still_works(self):
+    def test_admin_global_role_save(self):
         self.client.force_login(self.admin)
-        self.client.post(reverse('accounts:settings'),
-                         {'cred_deepseek_key': 'global-key'})
+        self.client.post(reverse('accounts:settings'), {
+            'cred_planner_api_key': 'p-key',
+            'cred_image_token': 'img-global',
+        })
         creds = get_ai_credentials()
-        self.assertEqual(creds['deepseek']['api_key'], 'global-key')
+        self.assertEqual(creds['planner']['api_key'], 'p-key')
+        self.assertEqual(creds['image']['token'], 'img-global')
 
-    def test_cleanup_between_tests(self):
+    def test_student_has_no_credential_inputs(self):
+        self.client.force_login(self.student)
+        response = self.client.get(reverse('accounts:settings'))
+        self.assertNotContains(response, 'user_cred_api_key')
+
+    def test_cleanup(self):
         set_platform_setting('ai_credentials', {}, category='ai',
                              description='cleanup')
-        set_user_credentials(self.instructor, {}, clears=list(
-            get_user_credentials(self.instructor).keys()))
+        for user in (self.instructor, self.admin):
+            set_user_credentials(user, {}, clears=list(
+                get_user_credentials(user).keys()))

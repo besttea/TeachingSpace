@@ -90,12 +90,18 @@ class HarnessCore:
         return chain
 
     @staticmethod
-    def client_for(model: str):
-        """One Anthropic client per (model, base_url) combo."""
-        base_url = ai_config.base_url()
-        key = (model, base_url)
+    def client_for(model: str, role: str = 'default'):
+        """One Anthropic client per (model, base_url, api_key, role) combo.
+
+        Role-aware credentials (2026-12-02): the client must resolve the
+        CURRENT USER's per-role key; the cache key includes the resolved
+        api_key so one user's key can never leak into another user's call.
+        """
+        base_url = ai_config.role_base_url(role)
+        api_key = ai_config.role_api_key(role)
+        key = (model, base_url, api_key)
         if key not in _clients:
-            kwargs = {'api_key': ai_config.api_key()}
+            kwargs = {'api_key': api_key}
             if base_url:
                 kwargs['base_url'] = base_url
             _clients[key] = anthropic.Anthropic(**kwargs)
@@ -117,7 +123,8 @@ class HarnessCore:
             try:
                 raw = cls._call_model(
                     model, prompt, system_prompt=system_prompt,
-                    temperature=temperature, max_tokens=max_tokens)
+                    temperature=temperature, max_tokens=max_tokens,
+                    role=role)
                 if not raw.strip():
                     raise ValueError('模型未返回文本内容（推理模型可能耗尽输出预算）')
                 if json_mode:
@@ -131,8 +138,9 @@ class HarnessCore:
         raise HarnessError('所有模型均失败: ' + ' | '.join(errors), last_text)
 
     @classmethod
-    def _call_model(cls, model, prompt, system_prompt, temperature, max_tokens):
-        client = cls.client_for(model)
+    def _call_model(cls, model, prompt, system_prompt, temperature, max_tokens,
+                    role='worker'):
+        client = cls.client_for(model, role)
         kwargs = {
             'model': model,
             'max_tokens': max_tokens or int(getattr(settings, 'AI_MAX_TOKENS', 4096)),

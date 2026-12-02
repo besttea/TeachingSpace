@@ -60,12 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ExamSkill spec 模式**：配置非空时**跳过题型分布 planner**，按配置逐题生成；每题分值**服务端强制**（提示词声明 + 落库覆盖模型返回值）；非法题型/数量/分值（>100）静默剔除
 - 测试 10 个：spec 模式跳过 planner 与分值强制/归一化剔除/空配置走 planner/任务持久化与读取/端点归一化/表单保存与编辑预填/弹窗预填
 
-### Added (API 密钥个人化配置 — T62，用户需求修正版)
-- 用户需求：**每个教师要能设置自己的 API token，各用各的**（初版误做成仅管理员全局配置，已按反馈重构）
-- **分层解析顺序：个人密钥 → 环境变量 → 平台全局兜底**（`apps/core/credentials_db.py`）：教师个人密钥存于 `User.preferences['ai_credentials']`（api_key/base_url/豆包 token）；平台全局密钥存 PlatformSetting（管理员维护，仅作兜底）
-- **「当前用户」贯穿 AI 调用链**：`AICredentialMiddleware` 绑定请求用户；8 个 Celery 任务在启动时绑定任务属主（课程/考试创建者）——`ai_config.api_key()/base_url()` 与豆包 token 全部按个人密钥解析，教师之间的密钥互不影响
-- 设置页新增「**我的 API 密钥**」卡（**教师 + 管理员**都可见）：自己的 key/代理地址/豆包 token，密码框、永不明文回显、留空保持不变、勾选「清除」删除已存值、保存即生效；管理员另保留「平台全局兜底密钥」卡
-- 测试 13 个：个人层保存/保持/清除、个人 > env > 全局的解析顺序、base_url 与豆包个人层、中间件绑定、教师可存自己的但不可写全局、学生无入口、值不回显
+### Added (API 密钥按角色个人化 — T62，两轮用户修正后的终版)
+- 用户需求演进：①上线后没有 token 入口 → ②**每个教师要设自己的 token，各用各的** → ③**平台模型不止一个（聊天/规划/生成/评分/生图/视频），token 也各不同，不能只设一个**
+- **按角色分层解析**（`apps/core/credentials_db.py`）：文本角色（默认/规划/生成/评分）各有 api_key+base_url，生图/视频各有 token；解析链 = **用户角色密钥 → 用户默认密钥 → 环境变量 → 管理员角色密钥 → 管理员默认密钥**；生图/视频 token 链 = 用户角色 token → 用户旧版 doubao token → env `doubao_pic` → 管理员角色 token
+- **「当前用户」贯穿调用链**：`AICredentialMiddleware`（请求）+ `set_ai_user(owner)`（8 个 Celery 任务）；harness 客户端缓存键加入解析后的 api_key——**一个用户的密钥绝不会串到另一个用户的调用**
+- 设置页「我的 API 密钥」卡重做为**按角色表格**（教师+管理员：默认/规划/生成/评分 + 生图 token + 视频 token，留空保持、勾选清除、永不明文回显）；管理员「平台全局密钥」卡同样按角色
+- 测试 12 个：角色密钥优先与逐层回退/生图视频 token 链/harness 客户端隔离/角色卡保存与不回显/学生无入口
 
 ## [1.4.5] - 2026-12-01
 

@@ -1591,9 +1591,8 @@ def _cell_image_ai_guard(request, cell):
     """
     if not _can_edit_lesson(request.user, cell.lesson):
         return JsonResponse({'error': 'Permission denied'}, status=403)
-    from apps.ai_agents.ai_config import is_configured
-    from apps.core.credentials_db import doubao_token
-    if not is_configured() and not doubao_token():
+    from apps.ai_agents.ai_config import image_token, is_configured
+    if not is_configured() and not image_token():
         return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
     return None
 
@@ -1607,9 +1606,8 @@ def _cell_video_ai_guard(request, cell):
     """
     if not _can_edit_lesson(request.user, cell.lesson):
         return JsonResponse({'error': 'Permission denied'}, status=403)
-    from apps.ai_agents.ai_config import is_configured
-    from apps.core.credentials_db import doubao_token
-    if not is_configured() and not doubao_token():
+    from apps.ai_agents.ai_config import is_configured, video_token
+    if not is_configured() and not video_token():
         return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
     return None
 

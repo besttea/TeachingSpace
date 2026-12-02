@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load exam_filters %}
 
 {% block title %}设置 - Python Learning{% endblock %}
 
@@ -207,56 +208,61 @@
         </div>
         {% endif %}
 
-        <!-- 我的 API 密钥（教师 + 管理员：每个人各用各的 token） -->
+        <!-- 我的 API 密钥（教师 + 管理员：按角色配置，各用各的） -->
         {% if is_instructor %}
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-key"></i> 我的 API 密钥</h5>
+                <h5 class="mb-0"><i class="bi bi-key"></i> 我的 API 密钥（按角色）</h5>
             </div>
             <div class="card-body">
                 <div class="alert alert-light border small mb-3">
-                    只影响<strong>你自己触发</strong>的 AI 生成与聊天（每个教师各用各的 token，互不影响）。
-                    你的密钥<strong>优先于平台全局密钥</strong>；未配置时自动使用平台全局密钥。
+                    平台的模型不止一个——聊天/规划/生成/评分/生图/视频可分别使用不同模型，token 也各不相同。
+                    只影响<strong>你自己触发</strong>的 AI 调用；未填的角色自动回退：默认（聊天）密钥 → 平台全局密钥。
                     密钥只在服务器保存、<strong>永不明文回显</strong>；留空 = 保持不变，勾选「清除」= 删除已存值。保存后即时生效。
                 </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead><tr><th>角色</th><th>API Key</th><th>Base URL（可选）</th><th>清除</th></tr></thead>
+                        <tbody>
+                        {% for row in user_cred_roles %}
+                        <tr>
+                            <td class="text-nowrap">{{ row.label }}
+                                {% if user_cred_status|stat_get:row.key_field %}<span class="badge bg-success ms-1">已配置</span>{% else %}<span class="badge bg-secondary ms-1">未配置</span>{% endif %}
+                            </td>
+                            <td><input type="password" class="form-control form-control-sm" name="user_cred_{{ row.key_field }}" autocomplete="new-password"
+                                       placeholder="{% if user_cred_status|stat_get:row.key_field %}已配置（留空保持不变）{% else %}sk-…{% endif %}"></td>
+                            <td><input type="text" class="form-control form-control-sm" name="user_cred_{{ row.url_field }}"
+                                       placeholder="{% if user_cred_status|stat_get:row.url_field %}已配置（留空保持不变）{% else %}https://…{% endif %}"></td>
+                            <td class="text-nowrap">
+                                <input class="form-check-input" type="checkbox" name="user_cred_clear_{{ row.key_field }}" title="清除 Key">
+                                <input class="form-check-input ms-1" type="checkbox" name="user_cred_clear_{{ row.url_field }}" title="清除 URL">
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
                 <div class="row g-3">
-                    <div class="col-md-4">
-                        <label class="form-label small">API Key（当前使用的提供商）
-                            {% if user_cred_status.api_key %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置（用平台密钥）</span>{% endif %}
+                    <div class="col-md-6">
+                        <label class="form-label small">生图 Token（豆包 Seedream 等）
+                            {% if user_cred_status.image_token %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
                         </label>
-                        <input type="password" class="form-control form-control-sm"
-                               name="user_cred_api_key" autocomplete="new-password"
-                               placeholder="{% if user_cred_status.api_key %}已配置（留空保持不变）{% else %}sk-…{% endif %}">
+                        <input type="password" class="form-control form-control-sm" name="user_cred_image_token" autocomplete="new-password"
+                               placeholder="{% if user_cred_status.image_token %}已配置（留空保持不变）{% else %}生图服务 token…{% endif %}">
                         <div class="form-check small mt-1">
-                            <input class="form-check-input" type="checkbox" id="user_cred_clear_api_key"
-                                   name="user_cred_clear_api_key">
-                            <label class="form-check-label" for="user_cred_clear_api_key">清除已保存的 Key</label>
+                            <input class="form-check-input" type="checkbox" name="user_cred_clear_image_token">
+                            <label class="form-check-label">清除已保存的 token</label>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label small">Base URL（可选，留空用官方端点）
-                            {% if user_cred_status.base_url %}<span class="badge bg-success">已配置</span>{% endif %}
+                    <div class="col-md-6">
+                        <label class="form-label small">视频 Token（豆包 Seedance 等）
+                            {% if user_cred_status.video_token %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
                         </label>
-                        <input type="text" class="form-control form-control-sm"
-                               name="user_cred_base_url"
-                               placeholder="{% if user_cred_status.base_url %}已配置（留空保持不变）{% else %}https://…{% endif %}">
+                        <input type="password" class="form-control form-control-sm" name="user_cred_video_token" autocomplete="new-password"
+                               placeholder="{% if user_cred_status.video_token %}已配置（留空保持不变）{% else %}视频服务 token…{% endif %}">
                         <div class="form-check small mt-1">
-                            <input class="form-check-input" type="checkbox" id="user_cred_clear_base_url"
-                                   name="user_cred_clear_base_url">
-                            <label class="form-check-label" for="user_cred_clear_base_url">清除已保存的地址</label>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small">豆包 Token（生图 / 生视频共用）
-                            {% if user_cred_status.doubao_token %}<span class="badge bg-success">已配置</span>{% endif %}
-                        </label>
-                        <input type="password" class="form-control form-control-sm"
-                               name="user_cred_doubao_token" autocomplete="new-password"
-                               placeholder="{% if user_cred_status.doubao_token %}已配置（留空保持不变）{% else %}火山方舟 token…{% endif %}">
-                        <div class="form-check small mt-1">
-                            <input class="form-check-input" type="checkbox" id="user_cred_clear_doubao_token"
-                                   name="user_cred_clear_doubao_token">
-                            <label class="form-check-label" for="user_cred_clear_doubao_token">清除已保存的 token</label>
+                            <input class="form-check-input" type="checkbox" name="user_cred_clear_video_token">
+                            <label class="form-check-label">清除已保存的 token</label>
                         </div>
                     </div>
                 </div>
@@ -268,55 +274,50 @@
         {% if is_admin %}
         <div class="card shadow-sm mb-4 border-danger-subtle">
             <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-key"></i> API 密钥（仅管理员可见）</h5>
+                <h5 class="mb-0"><i class="bi bi-key"></i> 平台全局 API 密钥（仅管理员，按角色兜底）</h5>
             </div>
             <div class="card-body">
                 <div class="alert alert-light border small mb-3">
-                    <strong>平台全局兜底密钥</strong>：教师未配置个人密钥时使用此密钥（<strong>个人密钥优先于全局</strong>）。
-                    密钥<strong>只在服务器保存、永不回显</strong>（下方只显示「是否已配置」状态）。
-                    留空 = 保持现有值；<strong>环境变量（.env）优先于此处设置</strong>。保存后即时生效，无需重启。
+                    <strong>平台全局兜底密钥</strong>：教师未配置个人密钥时按角色回退到此处（<strong>个人密钥优先于全局</strong>，环境变量优先于全局）。
+                    密钥只在服务器保存、永不回显；留空 = 保持现有值。保存后即时生效。
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead><tr><th>角色</th><th>API Key</th><th>Base URL（可选）</th></tr></thead>
+                        <tbody>
+                        {% for row in cred_status_rows %}
+                        <tr>
+                            <td class="text-nowrap">{{ row.label }}
+                                {% if cred_status|stat_get:row.role and cred_status|stat_get:row.role|stat_get:"api_key" %}<span class="badge bg-success ms-1">已配置</span>{% else %}<span class="badge bg-secondary ms-1">未配置</span>{% endif %}
+                            </td>
+                            <td><input type="password" class="form-control form-control-sm" name="cred_{{ row.role }}_api_key" autocomplete="new-password"
+                                       placeholder="{% if cred_status|stat_get:row.role and cred_status|stat_get:row.role|stat_get:'api_key' %}已配置（留空保持不变）{% else %}sk-…{% endif %}"></td>
+                            <td><input type="text" class="form-control form-control-sm" name="cred_{{ row.role }}_base_url"
+                                       placeholder="{% if cred_status|stat_get:row.role and cred_status|stat_get:row.role|stat_get:'base_url' %}已配置（留空保持不变）{% else %}https://…{% endif %}"></td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <h6 class="text-muted">Anthropic（Claude 及兼容代理）{% if cred_status.anthropic.active %}<span class="badge bg-primary">当前使用</span>{% endif %}</h6>
-                        <label class="form-label small">API Key
-                            {% if cred_status.anthropic.api_key %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
+                        <label class="form-label small">生图 Token
+                            {% if cred_status_image %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
                         </label>
-                        <input type="password" class="form-control form-control-sm"
-                               name="cred_anthropic_key" autocomplete="new-password"
-                               placeholder="{% if cred_status.anthropic.api_key %}已配置（留空保持不变）{% else %}sk-ant-…{% endif %}">
-                        <label class="form-label small mt-2">Base URL（可选，留空用官方端点）</label>
-                        <input type="text" class="form-control form-control-sm"
-                               name="cred_anthropic_base_url"
-                               placeholder="{% if cred_status.anthropic.base_url %}已配置（留空保持不变）{% else %}https://…{% endif %}">
+                        <input type="password" class="form-control form-control-sm" name="cred_image_token" autocomplete="new-password"
+                               placeholder="{% if cred_status_image %}已配置（留空保持不变）{% else %}生图服务 token…{% endif %}">
                     </div>
                     <div class="col-md-6">
-                        <h6 class="text-muted">DeepSeek{% if cred_status.deepseek.active %}<span class="badge bg-primary">当前使用</span>{% endif %}</h6>
-                        <label class="form-label small">API Key
-                            {% if cred_status.deepseek.api_key %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
+                        <label class="form-label small">视频 Token
+                            {% if cred_status_video %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
                         </label>
-                        <input type="password" class="form-control form-control-sm"
-                               name="cred_deepseek_key" autocomplete="new-password"
-                               placeholder="{% if cred_status.deepseek.api_key %}已配置（留空保持不变）{% else %}sk-…{% endif %}">
-                        <label class="form-label small mt-2">Base URL（可选，留空用官方端点）</label>
-                        <input type="text" class="form-control form-control-sm"
-                               name="cred_deepseek_base_url"
-                               placeholder="{% if cred_status.deepseek.base_url %}已配置（留空保持不变）{% else %}https://…{% endif %}">
-                    </div>
-                    <div class="col-md-6">
-                        <h6 class="text-muted">豆包（Seedream 生图 / Seedance 生视频共用）</h6>
-                        <label class="form-label small">Token
-                            {% if cred_status.doubao.token %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置</span>{% endif %}
-                        </label>
-                        <input type="password" class="form-control form-control-sm"
-                               name="cred_doubao_token" autocomplete="new-password"
-                               placeholder="{% if cred_status.doubao.token %}已配置（留空保持不变）{% else %}豆包火山方舟 token…{% endif %}">
+                        <input type="password" class="form-control form-control-sm" name="cred_video_token" autocomplete="new-password"
+                               placeholder="{% if cred_status_video %}已配置（留空保持不变）{% else %}视频服务 token…{% endif %}">
                     </div>
                 </div>
             </div>
         </div>
-        <div class="card shadow-sm mb-4 border-danger-subtle">
-            <div class="card-header bg-white">
+        <div class="card-header bg-white">
                 <h5 class="mb-0"><i class="bi bi-shield-lock"></i> 全局参数（管理员）</h5>
             </div>
             <div class="card-body">
