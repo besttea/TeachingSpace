@@ -490,7 +490,7 @@ def settings_view(request):
 
             # ---- 模型选择（教师 + 管理员）：只收非空字段，整存整替 ----
             # 单表单每次提交全部字段，merge 无意义；留空 = 回退 env/默认，
-            # 全空 = {} 复位。密钥/提供商只读自 .env，网页不可修改。
+            # 全空 = {} 复位。密钥在下方「我的 API 密钥」卡按角色配置。
             override = {}
             from apps.ai_agents import ai_config
             for key in ('default', 'planner', 'worker', 'grader', 'image', 'video'):

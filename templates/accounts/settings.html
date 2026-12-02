@@ -135,8 +135,8 @@
             <div class="card-body">
                 <p class="text-muted small">
                     模型名可自由填写（下拉列表仅为建议）；留空 = 使用当前生效值
-                    （.env / 环境变量 / 默认）。API 密钥只读自 .env（如
-                    <code>doubao_pic</code>），网页不可修改。保存后即时生效。
+                    （.env / 环境变量 / 默认）。API 密钥请在下方「我的 API 密钥」
+                    按角色配置。保存后即时生效。
                 </p>
                 <datalist id="model-suggestions">
                     {% for m in model_suggestions %}<option value="{{ m }}"></option>{% endfor %}
