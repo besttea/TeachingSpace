@@ -63,19 +63,32 @@ def provider_name() -> str:
 
 
 def api_key() -> str:
-    """API key of the active provider (env first, then the settings-page
-    DB credential layer — see apps.core.credentials_db)."""
-    from apps.core.credentials_db import credential
+    """API key of the active provider — resolution order (2026-12-02
+    correction): the CURRENT USER's own key → env → admin DB fallback
+    (apps.core.credentials_db)."""
+    from apps.core.credentials_db import credential, current_ai_user, \
+        user_credential
 
+    user = current_ai_user()
+    if user is not None:
+        own = user_credential(user, 'api_key')
+        if own:
+            return own
     env_key = active_provider().get('api_key', '') or ''
     return credential(provider_name(), 'api_key', env_key)
 
 
 def base_url() -> str:
-    """Base URL of the active provider ('' = official endpoint; env first,
-    DB credential fallback)."""
-    from apps.core.credentials_db import credential
+    """Base URL of the active provider ('' = official endpoint). Same
+    resolution order as api_key(): user → env → admin DB."""
+    from apps.core.credentials_db import credential, current_ai_user, \
+        user_credential
 
+    user = current_ai_user()
+    if user is not None:
+        own = user_credential(user, 'base_url')
+        if own:
+            return own
     env_url = active_provider().get('base_url', '') or ''
     return credential(provider_name(), 'base_url', env_url)
 

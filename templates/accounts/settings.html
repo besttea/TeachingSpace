@@ -207,6 +207,63 @@
         </div>
         {% endif %}
 
+        <!-- 我的 API 密钥（教师 + 管理员：每个人各用各的 token） -->
+        {% if is_instructor %}
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-key"></i> 我的 API 密钥</h5>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-light border small mb-3">
+                    只影响<strong>你自己触发</strong>的 AI 生成与聊天（每个教师各用各的 token，互不影响）。
+                    你的密钥<strong>优先于平台全局密钥</strong>；未配置时自动使用平台全局密钥。
+                    密钥只在服务器保存、<strong>永不明文回显</strong>；留空 = 保持不变，勾选「清除」= 删除已存值。保存后即时生效。
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label small">API Key（当前使用的提供商）
+                            {% if user_cred_status.api_key %}<span class="badge bg-success">已配置</span>{% else %}<span class="badge bg-secondary">未配置（用平台密钥）</span>{% endif %}
+                        </label>
+                        <input type="password" class="form-control form-control-sm"
+                               name="user_cred_api_key" autocomplete="new-password"
+                               placeholder="{% if user_cred_status.api_key %}已配置（留空保持不变）{% else %}sk-…{% endif %}">
+                        <div class="form-check small mt-1">
+                            <input class="form-check-input" type="checkbox" id="user_cred_clear_api_key"
+                                   name="user_cred_clear_api_key">
+                            <label class="form-check-label" for="user_cred_clear_api_key">清除已保存的 Key</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">Base URL（可选，留空用官方端点）
+                            {% if user_cred_status.base_url %}<span class="badge bg-success">已配置</span>{% endif %}
+                        </label>
+                        <input type="text" class="form-control form-control-sm"
+                               name="user_cred_base_url"
+                               placeholder="{% if user_cred_status.base_url %}已配置（留空保持不变）{% else %}https://…{% endif %}">
+                        <div class="form-check small mt-1">
+                            <input class="form-check-input" type="checkbox" id="user_cred_clear_base_url"
+                                   name="user_cred_clear_base_url">
+                            <label class="form-check-label" for="user_cred_clear_base_url">清除已保存的地址</label>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">豆包 Token（生图 / 生视频共用）
+                            {% if user_cred_status.doubao_token %}<span class="badge bg-success">已配置</span>{% endif %}
+                        </label>
+                        <input type="password" class="form-control form-control-sm"
+                               name="user_cred_doubao_token" autocomplete="new-password"
+                               placeholder="{% if user_cred_status.doubao_token %}已配置（留空保持不变）{% else %}火山方舟 token…{% endif %}">
+                        <div class="form-check small mt-1">
+                            <input class="form-check-input" type="checkbox" id="user_cred_clear_doubao_token"
+                                   name="user_cred_clear_doubao_token">
+                            <label class="form-check-label" for="user_cred_clear_doubao_token">清除已保存的 token</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
         <!-- 全局参数（仅管理员） -->
         {% if is_admin %}
         <div class="card shadow-sm mb-4 border-danger-subtle">
@@ -215,9 +272,9 @@
             </div>
             <div class="card-body">
                 <div class="alert alert-light border small mb-3">
+                    <strong>平台全局兜底密钥</strong>：教师未配置个人密钥时使用此密钥（<strong>个人密钥优先于全局</strong>）。
                     密钥<strong>只在服务器保存、永不回显</strong>（下方只显示「是否已配置」状态）。
-                    留空 = 保持现有值；<strong>环境变量（.env）优先于此处设置</strong>——若 .env 已配置，
-                    本卡仅作展示。保存后即时生效，无需重启。
+                    留空 = 保持现有值；<strong>环境变量（.env）优先于此处设置</strong>。保存后即时生效，无需重启。
                 </div>
                 <div class="row g-3">
                     <div class="col-md-6">

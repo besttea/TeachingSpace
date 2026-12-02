@@ -51,6 +51,9 @@ def grade_exam_questions_task(self, exam_id: int):
     if exam is None:
         return
 
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(exam.created_by)
+
     cache.set(_grade_status_key(exam_id), {'status': 'running'}, _STATUS_TTL)
     graded = 0
     failed = 0
@@ -125,6 +128,9 @@ def bulk_modify_questions_task(self, exam_id: int, question_ids, instruction: st
     exam = Exam.objects.filter(pk=exam_id).first()
     if exam is None:
         return
+
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(exam.created_by)
     question_ids = [int(i) for i in (question_ids or [])][:200]
 
     cache.set(_bulk_modify_status_key(exam_id), {'status': 'running'}, _STATUS_TTL)
@@ -218,6 +224,9 @@ def generate_exam_questions_task(self, exam_id: int, count: int = 10,
     exam = Exam.objects.filter(pk=exam_id).first()
     if exam is None:
         return
+
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(exam.created_by)
 
     if question_specs is not None:
         exam.question_specs = question_specs

@@ -506,6 +506,16 @@ def settings_view(request):
             set_platform_setting('ai_models', override, category='ai',
                                  description='模型路由覆盖（默认/规划/生成/评分/生图/视频/后端）')
 
+            # ---- 我的 API 密钥（教师 + 管理员，2026-12-02 修正：每个人各用各的）
+            # 留空 = 保持；勾选「清除」= 删除已存值。
+            from apps.core.credentials_db import USER_FIELDS, \
+                set_user_credentials
+            updates = {field: request.POST.get(f'user_cred_{field}', '')
+                       for field in USER_FIELDS}
+            clears = [field for field in USER_FIELDS
+                      if request.POST.get(f'user_cred_clear_{field}') == 'on']
+            set_user_credentials(request.user, updates, clears)
+
         # ---- global knobs (admin only) ----
         if is_admin:
             for key in _GLOBAL_RATE_DEFAULTS:
@@ -676,6 +686,14 @@ def settings_view(request):
                     getattr(settings, 'DOUBAO_IMAGE_API_KEY', ''))),
                 'active': False,
             },
+        }
+
+    # 我的 API 密钥（教师 + 管理员）：个人层级状态，永不明文回显
+    if is_instructor:
+        from apps.core.credentials_db import USER_FIELDS, user_credential
+        context['user_cred_status'] = {
+            field: bool(user_credential(request.user, field))
+            for field in USER_FIELDS
         }
 
     return render(request, 'accounts/settings.html', context)

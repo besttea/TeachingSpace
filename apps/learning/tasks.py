@@ -62,6 +62,9 @@ def design_course_outline_task(self, course_id: int, chapter_count: int = 3,
     if course is None:
         return
 
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(course.instructor)
+
     try:
         lessons_per_chapter = max(0, min(int(lessons_per_chapter or 0), 6))
     except (TypeError, ValueError):
@@ -159,6 +162,9 @@ def generate_lesson_cells_task(self, lesson_id: int):
     if lesson is None:
         return
 
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(lesson.chapter.course.instructor)
+
     cache.set(_status_key(lesson_id), {'status': 'running'}, _STATUS_TTL)
     try:
         from apps.ai_agents.learning_agent import LearningAgent
@@ -239,6 +245,9 @@ def extract_knowledge_points_task(self, course_id: int):
     course = Course.objects.filter(pk=course_id).first()
     if course is None:
         return
+
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(course.instructor)
 
     cache.set(_kp_status_key(course_id), {'status': 'running'}, _STATUS_TTL)
     try:
@@ -365,6 +374,9 @@ def suggest_prereqs_task(self, course_id: int):
     if course is None:
         return
 
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(course.instructor)
+
     cache.set(_prereq_status_key(course_id), {'status': 'running'}, _STATUS_TTL)
     try:
         from apps.ai_agents.skills import PrereqSkill
@@ -429,6 +441,9 @@ def generate_cell_video_task(self, cell_id: int, topic: str):
     cell = Cell.objects.filter(pk=cell_id).first()
     if cell is None:
         return
+
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(cell.lesson.chapter.course.instructor)
 
     cache.set(_cell_video_status_key(cell_id), {'status': 'running'}, _STATUS_TTL)
     try:
