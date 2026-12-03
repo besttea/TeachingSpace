@@ -270,6 +270,49 @@ class VideoSkill(Skill):
     def __init__(self):
         self.params = skill_params(self.name)
 
+    def generate_script(self, instruction, existing='', difficulty='beginner',
+                        duration=60) -> dict:
+        """Manim 脚本生成/修改（Manim 动画单元格的 AI 生成程序后端）。
+
+        ``existing`` 为空 = 按指令（场景描述）生成新脚本；非空 = 指令式
+        修改现有脚本（返回完整新脚本）。脚本经校验器 + 修复循环（≤
+        ``max_fix_attempts`` 次反馈修复）。
+        """
+        params = self.params
+        if existing:
+            prompt = (
+                f'You are editing a Manim Community animation script for a '
+                f'{difficulty} level student, paced for about {duration} '
+                f'seconds. Apply the instructor\'s instruction to the current '
+                f'script — revise, extend or fix it. Return the COMPLETE '
+                f'updated script (not a diff).\n\n'
+                f'当前脚本:\n{existing}\n\n'
+                f'教师指令:\n{instruction}\n\n'
+                f'Requirements:\n'
+                f'1. from manim import *; one Scene subclass; construct method\n'
+                f'2. Clear animations: Write, FadeIn, Transform, Create\n'
+                f'3. Visualize with shapes, axes, Text or MathTex (prefer '
+                f'English labels for reliability)\n'
+                f'4. KEEP IT SHORT: at most 60 lines\n'
+                f'5. No file IO, no network, no imports beyond manim\n'
+                f'Return ONLY the Python code, no fences.')
+        else:
+            prompt = (
+                f'Create a Manim Community animation explaining '
+                f'"{instruction}" for a {difficulty} level student, paced for '
+                f'about {duration} seconds.\n\n'
+                f'Requirements:\n'
+                f'1. from manim import *; one Scene subclass; construct method\n'
+                f'2. Clear animations: Write, FadeIn, Transform, Create\n'
+                f'3. Visualize with shapes, axes, Text or MathTex (prefer '
+                f'English labels for reliability)\n'
+                f'4. KEEP IT SHORT: at most 60 lines\n'
+                f'5. No file IO, no network, no imports beyond manim\n'
+                f'Return ONLY the Python code, no fences.')
+        result = _validated_manim_script(params, prompt)
+        result['topic'] = instruction
+        return result
+
     def run(self, topic, difficulty='beginner', duration=60) -> dict:
         params = self.params
         override = ai_config.ai_models_override()
@@ -287,18 +330,7 @@ class VideoSkill(Skill):
                 return {**result, 'backend': 'doubao_seedance', 'topic': topic}
             logger.warning('seedance 视频生成失败（%s）— 回退 Manim 动画',
                            result.get('error'))
-        prompt = (
-            f'Create a Manim Community animation explaining "{topic}" for a '
-            f'{difficulty} level student, paced for about {duration} seconds.\n\n'
-            f'Requirements:\n'
-            f'1. from manim import *; one Scene subclass; construct method\n'
-            f'2. Clear animations: Write, FadeIn, Transform, Create\n'
-            f'3. Visualize with shapes, axes, Text or MathTex (prefer English '
-            f'labels for reliability)\n'
-            f'4. KEEP IT SHORT: at most 60 lines\n'
-            f'5. No file IO, no network, no imports beyond manim\n'
-            f'Return ONLY the Python code, no fences.')
-        result = _validated_manim_script(params, prompt)
-        result['topic'] = topic
+        result = self.generate_script(
+            topic, difficulty=difficulty, duration=duration)
         result['backend'] = 'manim'
         return result

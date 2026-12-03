@@ -651,3 +651,40 @@ class EditorAIToolbarRenderTests(TestCase):
         self.assertIn('AI 生成配图', html)        # image cell
         self.assertIn('AI 生成动画', html)        # video cell
         self.assertIn('AI 处理', html)
+        # 视频单元格：多行描述文本框 + 编辑/视图双预览（用户反馈「无法预览」）
+        self.assertIn('aiVideoTopic', html)
+        self.assertIn('videoPreviewHtml', html)
+        self.assertIn('ratio ratio-16x9', html)
+
+    def test_video_cell_view_mode_renders_player(self):
+        instructor = _make_user('teacher')
+        course = Course.objects.create(
+            title='视频预览', slug='video-preview', instructor=instructor,
+            difficulty_level='beginner')
+        chapter = Chapter.objects.create(course=course, title='第1章', order=1)
+        lesson = Lesson.objects.create(chapter=chapter, title='单元1', order=1)
+        for order, (st, url) in enumerate([
+                ('youtube', 'dQw4w9WgXcQ'),
+                ('vimeo', '123456'),
+                ('manim_generated', '/media/videos/ai/x.mp4'),
+                # 历史坏数据：本地文件被误标为 youtube（用户反馈「预览里无法播放」）
+                ('youtube', '/media/videos/ai/stale.mp4'),
+                ('youtube', 'media/videos/scene_1.mp4'),
+        ]):
+            Cell.objects.create(
+                lesson=lesson, cell_type='video', order=order,
+                data={'url': url, 'source_type': st, 'caption': 'c'})
+        self.client.force_login(instructor)
+        response = self.client.get(reverse(
+            'learning:lesson-edit', args=[lesson.id]))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode('utf-8')
+        self.assertIn('youtube.com/embed/dQw4w9WgXcQ', html)
+        self.assertIn('player.vimeo.com/video/123456', html)
+        self.assertIn('<video controls class="w-100 my-2" '
+                      'src="/media/videos/ai/x.mp4">', html)
+        # 本地路径 + youtube 标签 → 按直链视频渲染，不生成坏嵌入地址
+        self.assertIn('src="/media/videos/ai/stale.mp4">', html)
+        self.assertIn('src="/media/videos/scene_1.mp4">', html)
+        self.assertNotIn('youtube.com/embed//media/', html)
+        self.assertNotIn('youtube.com/embed/media/', html)

@@ -111,6 +111,7 @@ class CourseDetailView(DetailView):
 
         if user.is_authenticated:
             context['can_edit'] = (user == self.object.instructor or user.is_staff)
+            context['difficulty_choices'] = Course.DIFFICULTY_CHOICES
             context['is_enrolled'] = Enrollment.objects.filter(
                 student=user,
                 course=self.object,
@@ -585,6 +586,169 @@ def instructor_course_create(request):
 
 
 @login_required
+@require_http_methods(["POST"])
+def instructor_course_edit(request, slug):
+    """Edit course metadata (title/description/difficulty/duration) and the
+    cover image — the in-platform course editor (简介与封面), displayed on
+    the course browsing page and the course detail page."""
+    course = get_object_or_404(Course, slug=slug)
+    if not (request.user == course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    try:
+        title = (request.POST.get('title') or '').strip()
+        if not title:
+            messages.error(request, '课程标题不能为空')
+            return redirect('learning:instructor-course-manage', slug=slug)
+        course.title = title[:200]
+        course.description = (
+            (request.POST.get('description') or '').strip() or '（暂无描述）')
+        difficulty = request.POST.get('difficulty')
+        if difficulty in dict(Course.DIFFICULTY_CHOICES):
+            course.difficulty_level = difficulty
+        try:
+            hours = int(request.POST.get('estimated_duration_hours') or 0)
+            course.estimated_duration_hours = max(0, min(hours, 1000))
+        except (TypeError, ValueError):
+            pass
+        uploaded = request.FILES.get('thumbnail')
+        if uploaded:
+            if uploaded.size > 5 * 1024 * 1024:
+                messages.error(request, '封面图片超过 5MB 上限')
+                return redirect('learning:instructor-course-manage', slug=slug)
+            course.thumbnail = uploaded
+        if request.POST.get('remove_thumbnail') == 'on' and course.thumbnail:
+            course.thumbnail.delete(save=False)
+            course.thumbnail = None
+        course.save()
+        bump_content_version()
+        messages.success(
+            request, '课程设置已保存——简介与封面会显示在课程浏览页和课程详情页')
+    except Exception as e:
+        return _error_response(e)
+    return redirect('learning:instructor-course-manage', slug=slug)
+
+
+def _course_meta_context(course) -> str:
+    """章节/单元结构摘要——课程简介与封面 AI 的上下文（只反映真实结构）。"""
+    lines = []
+    for chapter in course.chapters.prefetch_related('lessons').order_by('order'):
+        lessons = [lesson.title for lesson in chapter.lessons.all()]
+        if lessons:
+            lines.append(f'- {chapter.title}（{"、".join(lessons[:6])}'
+                         + ('…' if len(lessons) > 6 else '') + '）')
+        else:
+            lines.append(f'- {chapter.title}')
+    return '\n'.join(lines) if lines else '（暂无章节）'
+
+
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('course_ai_description')
+def instructor_course_ai_description(request, slug):
+    """AI 生成课程简介：基于课程真实结构（章节/单元）+ 素材接地 + 可选指令。"""
+    course = get_object_or_404(Course, slug=slug)
+    if not (request.user == course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    from apps.ai_agents.ai_config import is_configured
+    if not is_configured():
+        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+    try:
+        data = json.loads(request.body or '{}')
+        instruction = (data.get('instruction') or '').strip()
+        grounding = ''
+        try:
+            from apps.chat.notebook_tools import (
+                course_source, find_related_sections)
+            grounding = find_related_sections(
+                course.title, source_notebook=course_source(course) or None)
+        except Exception as e:
+            logger.warning('course description grounding skipped: %s', e)
+        from apps.ai_agents.skills import CourseSkill
+        result = CourseSkill().describe(
+            course.title, difficulty=course.difficulty_level,
+            structure=_course_meta_context(course),
+            grounding=grounding, instruction=instruction)
+        if not result.get('content'):
+            return JsonResponse({'error': 'AI 返回内容为空，请重试'}, status=400)
+        return JsonResponse({'success': True, 'content': result['content']})
+    except Exception as e:
+        return _error_response(e)
+
+
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('course_ai_cover')
+def instructor_course_ai_cover(request, slug):
+    """AI 生成课程封面：ImageSkill（Seedream 直出 / Manim 静帧回退）——
+    生成的图片复制进 ``course_thumbnails/`` 并设为 course.thumbnail。"""
+    course = get_object_or_404(Course, slug=slug)
+    if not (request.user == course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    from apps.ai_agents.ai_config import image_token, is_configured
+    if not is_configured() and not image_token():
+        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+    try:
+        data = json.loads(request.body or '{}')
+        instruction = (data.get('instruction') or '').strip()
+        description = (course.description or '').strip()
+        if instruction:
+            prompt = f'课程《{course.title}》封面插画：{instruction[:120]}'
+        elif description and description != '（暂无描述）':
+            prompt = f'课程《{course.title}》封面插画：{description[:120]}'
+        else:
+            prompt = (f'课程《{course.title}》封面插画：现代、简洁的编程与'
+                      f'工程软件教学主题，适合课程卡片')
+        from apps.ai_agents.skills import ImageSkill
+        from apps.ai_agents.skill_config import skill_params
+        result = ImageSkill().run(prompt)
+        if result.get('backend') == 'doubao_seedream':
+            if not result.get('success'):
+                return JsonResponse(
+                    {'error': result.get('error', 'AI 生图失败，请重试')},
+                    status=500)
+            img_path = result['path']  # media-relative
+        else:
+            script = result.get('script', '')
+            if not script or not result.get('validated', True):
+                return JsonResponse(
+                    {'error': result.get('error') or 'AI 未能生成封面脚本，请重试'},
+                    status=400)
+            from apps.video_generator.manim_engine import render_script
+            params = skill_params('image_generation')
+            rendered = render_script(
+                script, still=True, timeout=params['render_timeout'])
+            if not rendered.get('success'):
+                return JsonResponse(
+                    {'error': rendered.get('error', '渲染失败')}, status=500)
+            img_path = rendered['image_path']  # absolute
+
+        import os
+        import shutil
+        import time
+        from django.conf import settings
+
+        abs_img = (
+            img_path if os.path.isabs(img_path)
+            else os.path.join(settings.MEDIA_ROOT, img_path.replace('/', os.sep)))
+        ext = os.path.splitext(abs_img)[1] or '.png'
+        target_name = (f'course_thumbnails/{course.slug}_'
+                       f'{int(time.time())}{ext}')
+        target_abs = os.path.join(
+            settings.MEDIA_ROOT, target_name.replace('/', os.sep))
+        os.makedirs(os.path.dirname(target_abs), exist_ok=True)
+        shutil.copyfile(abs_img, target_abs)
+        course.thumbnail.name = target_name
+        course.save(update_fields=['thumbnail', 'updated_at'])
+        bump_content_version()
+        return JsonResponse({
+            'success': True,
+            'url': f'{settings.MEDIA_URL}{target_name}',
+        })
+    except Exception as e:
+        return _error_response(e)
+
+
+@login_required
 @require_http_methods(["GET"])
 def course_design_status_view(request, pk):
     """Poll the AI course-outline design task (async mode)."""
@@ -1047,6 +1211,9 @@ def create_cell(request):
             'code': {'source': '# Write your Python code here\n', 'output': '', 'execution_count': 0},
             'image': {'url': '', 'caption': '', 'alt_text': ''},
             'video': {'url': '', 'source_type': 'youtube', 'caption': ''},
+            'manim': {'script': 'from manim import *\n\n\nclass MyScene(Scene):\n'
+                                  '    def construct(self):\n        pass\n',
+                      'url': '', 'caption': ''},
         }
 
         cell_data = default_data.get(cell_type, {})
@@ -1107,6 +1274,7 @@ def update_cell(request, pk):
                 'code': {'source': '', 'output': '', 'execution_count': 0},
                 'image': {'url': '', 'caption': '', 'alt_text': ''},
                 'video': {'url': '', 'source_type': 'youtube', 'caption': ''},
+                'manim': {'script': '', 'url': '', 'caption': ''},
             }
             new_data = defaults[new_type]
 
@@ -2070,6 +2238,90 @@ def cell_ai_code(request, pk):
         return JsonResponse({'success': True, 'content': result['content']})
     except Exception as e:
         return _error_response(e)
+
+
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('cell_ai_manim')
+def cell_ai_manim(request, pk):
+    """Manim 动画单元格：AI 生成/修改 Manim 程序（指令式，兼容已有脚本）。"""
+    cell = get_object_or_404(Cell, pk=pk)
+    guard = _cell_ai_guard(request, cell)
+    if guard:
+        return guard
+    try:
+        data = json.loads(request.body or '{}')
+        instruction = (data.get('instruction') or data.get('topic') or '').strip()
+        if not instruction:
+            return JsonResponse({
+                'error': '请输入动画描述（如「函数 f(x)=x² 的切线动画」）'},
+                status=400)
+        current = (data.get('current') or '').strip()
+        existing = current if current else (cell.data.get('script') or '').strip()
+        from apps.ai_agents.skills import VideoSkill
+        from apps.ai_agents.skill_config import skill_params
+        result = VideoSkill().generate_script(
+            instruction, existing=existing,
+            difficulty=cell.lesson.chapter.course.difficulty_level,
+            duration=skill_params('video_generation')['default_duration'])
+        if not result.get('script'):
+            return JsonResponse(
+                {'error': result.get('error') or 'AI 未能生成动画程序，请重试'},
+                status=400)
+        return JsonResponse({'success': True, 'script': result['script']})
+    except Exception as e:
+        return _error_response(e)
+
+
+@login_required
+@require_http_methods(["POST"])
+@rate_limit('cell_manim_render')
+def cell_manim_render(request, pk):
+    """Manim 动画单元格：渲染当前程序（手写/粘贴或 AI 生成）为视频。
+
+    纯本地渲染（脚本校验 + Manim + FFmpeg），不依赖 AI 密钥；异步任务
+    执行，前端轮询 cell-manim-status。
+    """
+    cell = get_object_or_404(Cell, pk=pk)
+    if not _can_edit_lesson(request.user, cell.lesson):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    try:
+        data = json.loads(request.body or '{}')
+        script = (data.get('script') or '').strip()
+        if not script:
+            return JsonResponse({'error': '程序为空——请先编写或 AI 生成动画程序'},
+                                status=400)
+        from apps.video_generator.script_validator import validate_script
+        problems = validate_script(script)
+        if problems:
+            return JsonResponse(
+                {'error': '脚本校验失败: ' + '; '.join(problems[:3])}, status=400)
+        from celery import current_app
+        from .tasks import cell_manim_status, render_cell_manim_task
+
+        render_cell_manim_task.delay(cell.id, script)
+        if current_app.conf.task_always_eager:
+            return JsonResponse({
+                'success': True, 'queued': False,
+                'status': cell_manim_status(cell.id),
+            })
+        return JsonResponse({
+            'success': True, 'queued': True,
+            'message': '渲染任务已提交，前端将轮询进度',
+        })
+    except Exception as e:
+        return _error_response(e)
+
+
+@login_required
+@require_http_methods(["GET"])
+def cell_manim_status_view(request, pk):
+    """Manim 渲染进度（轮询端点）。"""
+    cell = get_object_or_404(Cell, pk=pk)
+    if not _can_edit_lesson(request.user, cell.lesson):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    from .tasks import cell_manim_status
+    return JsonResponse({'success': True, 'status': cell_manim_status(cell.id)})
 
 
 @login_required

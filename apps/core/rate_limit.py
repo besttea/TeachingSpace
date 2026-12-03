@@ -32,6 +32,11 @@ ENDPOINT_DEFAULTS: dict[str, tuple[int, int]] = {
     'exam_ai_grade_all': (200, 3600),
     'exam_questions_bulk_ai_modify': (200, 3600),
     'exam_describe': (200, 3600),
+    'course_ai_description': (200, 3600),
+    'course_ai_cover': (200, 3600),
+    'cell_ai_manim': (200, 3600),
+    # local Manim render is platform compute (like kernel execution)
+    'cell_manim_render': (20, 3600),
     'lesson_ai_generate': (200, 3600),
     'chapter_ai_plan': (200, 3600),
     'exam_ai_generate': (200, 3600),

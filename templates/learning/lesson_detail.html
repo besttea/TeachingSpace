@@ -307,7 +307,14 @@
             <!-- Video Cell -->
             <div class="cell-content video-cell">
                 {% if cell.data.url %}
-                    {% if cell.data.source_type == 'youtube' %}
+                    {% if '/media/' in cell.data.url or cell.data.url|slice:':6' == 'media/' %}
+                    <!-- Local media path — always a direct video, regardless of
+                         the (possibly stale) source_type label -->
+                    <video controls>
+                        <source src="{% if cell.data.url|slice:':6' == 'media/' %}/{{ cell.data.url }}{% else %}{{ cell.data.url }}{% endif %}" type="video/mp4">
+                        Your browser does not support the video tag.
+                    </video>
+                    {% elif cell.data.source_type == 'youtube' %}
                     <!-- YouTube embed -->
                     <iframe
                         src="https://www.youtube.com/embed/{{ cell.data.url }}"
@@ -335,6 +342,22 @@
                     {% endif %}
                 {% else %}
                 <p class="text-muted">No video URL provided</p>
+                {% endif %}
+            </div>
+
+            {% elif cell.cell_type == 'manim' %}
+            <!-- Manim Animation Cell -->
+            <div class="cell-content video-cell">
+                {% if cell.data.url %}
+                <video controls>
+                    <source src="{{ cell.data.url }}" type="video/mp4">
+                    Your browser does not support the video tag.
+                </video>
+                {% if cell.data.caption %}
+                <div class="caption">{{ cell.data.caption }}</div>
+                {% endif %}
+                {% else %}
+                <p class="text-muted">动画尚未渲染</p>
                 {% endif %}
             </div>
             {% endif %}

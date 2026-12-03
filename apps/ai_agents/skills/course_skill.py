@@ -205,6 +205,39 @@ class CourseSkill(Skill):
 
     # -- outline: batched planner calls, each one short enough to complete --
 
+    def describe(self, title, difficulty='beginner', structure='',
+                 grounding='', instruction='') -> dict:
+        """Generate a course description (课程简介) from the course's REAL
+        structure — the course settings editor's AI 生成简介 backend.
+
+        The description is grounded in the chapter/lesson structure (never
+        inventing topics the course does not have) plus optional ClassLib/
+        uploaded material and an optional instructor instruction.
+        """
+        params = self.params
+        prompt = (
+            f'Write a course description (课程简介) for a course named '
+            f'"{title}" ({difficulty} level). 2-4 sentences, Chinese, plain '
+            f'text — no markdown headings, lists or line breaks. Highlight '
+            f'what students will learn and who the course is for.\n\n'
+            f'课程结构（章节与单元——简介必须只反映这些内容，不得虚构）:\n'
+            f'{structure or "（暂无章节）"}\n\n')
+        if grounding:
+            prompt += f'课程素材（接地）:\n{grounding[:1200]}\n\n'
+        if instruction:
+            prompt += f'教师补充要求:\n{instruction}\n\n'
+        try:
+            result = HarnessCore.call(
+                prompt, role='worker',
+                system_prompt='You are a curriculum designer writing course '
+                              'catalogue descriptions. Plain text only.',
+                temperature=params['outline_temperature'],
+                max_tokens=600)
+        except Exception as e:
+            logger.warning('course description generation failed: %s', e)
+            return {'content': '', 'error': str(e)[:200]}
+        return {'content': (result or '').strip()}
+
     def _outline(self, topic, difficulty, chapter_count, source_material,
                  lessons_min, lessons_max) -> list:
         """Chapters 1..chapter_count, requested in batches and merged in order.

@@ -310,6 +310,9 @@
             <button class="add-cell-btn" @click="addCell('video')">
                 <i class="bi bi-camera-video"></i> Add Video Cell
             </button>
+            <button class="add-cell-btn" @click="addCell('manim')">
+                <i class="bi bi-bezier2"></i> Add Manim Cell
+            </button>
         </div>
         <p class="text-center text-muted small mb-3">
             点击单元格选中（绿色高亮）——新单元格将插入到所选单元格之后；再次点击取消选中（则追加到末尾）。
@@ -352,6 +355,11 @@
                             <i class="bi bi-play-fill"></i>
                         </button>
                         {% endif %}
+                        {% if cell.cell_type == 'manim' %}
+                        <button @click="renderManim({{ cell.id }})" title="渲染动画（用已保存的程序）" class="text-success">
+                            <i class="bi bi-play-fill"></i>
+                        </button>
+                        {% endif %}
                         <button @click="editCell({{ cell.id }})" title="Edit">
                             <i class="bi bi-pencil"></i>
                         </button>
@@ -384,13 +392,37 @@
 
                     {% elif cell.cell_type == 'video' %}
                     {% if cell.data.url %}
-                    <p><strong>Video URL:</strong> {{ cell.data.url }}</p>
-                    <p><strong>Source Type:</strong> {{ cell.data.source_type }}</p>
+                    {% if '/media/' in cell.data.url or cell.data.url|slice:':6' == 'media/' %}
+                    <video controls class="w-100 my-2" src="{% if cell.data.url|slice:':6' == 'media/' %}/{{ cell.data.url }}{% else %}{{ cell.data.url }}{% endif %}"></video>
+                    {% elif cell.data.source_type == 'youtube' %}
+                    <div class="ratio ratio-16x9 my-2">
+                        <iframe src="https://www.youtube.com/embed/{{ cell.data.url|urlencode }}" allowfullscreen></iframe>
+                    </div>
+                    {% elif cell.data.source_type == 'vimeo' %}
+                    <div class="ratio ratio-16x9 my-2">
+                        <iframe src="https://player.vimeo.com/video/{{ cell.data.url|urlencode }}" allowfullscreen></iframe>
+                    </div>
+                    {% else %}
+                    <video controls class="w-100 my-2" src="{{ cell.data.url }}"></video>
+                    {% endif %}
+                    <p class="text-muted small mb-0">Source: {{ cell.data.source_type }}</p>
                     {% if cell.data.caption %}
-                    <p><strong>Caption:</strong> {{ cell.data.caption }}</p>
+                    <p class="text-muted mb-0">{{ cell.data.caption }}</p>
                     {% endif %}
                     {% else %}
                     <p class="text-muted">No video URL set</p>
+                    {% endif %}
+
+                    {% elif cell.cell_type == 'manim' %}
+                    {% if cell.data.url %}
+                    <video controls class="w-100 my-2" src="{{ cell.data.url }}"></video>
+                    <p class="text-muted small mb-0">Manim 渲染产物</p>
+                    {% if cell.data.caption %}
+                    <p class="text-muted mb-0">{{ cell.data.caption }}</p>
+                    {% endif %}
+                    {% else %}
+                    <p class="text-muted mb-0">未渲染——点击工具栏 ▶ 渲染（用已保存的程序），
+                        或进入编辑面板编写/生成程序。</p>
                     {% endif %}
                     {% endif %}
                 </div>
@@ -469,9 +501,10 @@
                     {% elif cell.cell_type == 'video' %}
                     <div class="form-group">
                         <label>Video Source Type:</label>
+                        <textarea class="form-control form-control-sm mb-2" rows="3"
+                                  id="aiVideoTopic{{ cell.id }}"
+                                  placeholder="AI 文生动画：输入主题或分镜描述（可多行、可编辑后重新生成），如：&#10;梯度下降&#10;先展示损失函数曲面，再演示点沿负梯度方向滚动到最小值"></textarea>
                         <div class="input-group mb-2">
-                            <input type="text" class="form-control form-control-sm"
-                                   id="aiVideoTopic{{ cell.id }}" placeholder="AI 文生动画：输入主题，如「梯度下降」">
                             <button class="btn btn-sm btn-outline-success" type="button"
                                     id="aiVideoBtn{{ cell.id }}"
                                     onclick="aiCellVideo({{ cell.id }})">
@@ -496,6 +529,47 @@
                             For Vimeo: just the video ID<br>
                             For direct: full URL to video file
                         </small>
+                    </div>
+                    <div class="form-group">
+                        <label>Preview:</label>
+                        <div x-html="videoPreviewHtml(cellData.source_type, cellData.url)"></div>
+                    </div>
+                    <div class="form-group">
+                        <label>Caption (optional):</label>
+                        <input type="text" class="form-control" x-model="cellData.caption">
+                    </div>
+
+                    {% elif cell.cell_type == 'manim' %}
+                    <div class="form-group">
+                        <label>Manim 动画程序（可直接粘贴/编辑；AI 可生成或按指令修改）:</label>
+                        <textarea class="form-control mb-2" rows="2"
+                                  id="aiManimTopic{{ cell.id }}"
+                                  placeholder="AI 生成程序：描述场景或修改指令，如「函数 f(x)=x² 的切线动画」或「把场景改成 3D 视角」"></textarea>
+                        <div class="input-group mb-2">
+                            <button class="btn btn-sm btn-outline-success" type="button"
+                                    id="aiManimBtn{{ cell.id }}"
+                                    onclick="aiCellManim({{ cell.id }})">
+                                <i class="bi bi-stars"></i> AI 生成程序
+                            </button>
+                            <button class="btn btn-sm btn-outline-primary" type="button"
+                                    id="manimRenderBtn{{ cell.id }}"
+                                    onclick="renderManim({{ cell.id }}, {fromEditor: true})">
+                                <i class="bi bi-play-fill"></i> 渲染动画
+                            </button>
+                            <span id="manimRenderBadge{{ cell.id }}" class="input-group-text small text-muted"></span>
+                        </div>
+                        <textarea class="form-control" x-model="cellData.script" rows="12"
+                                  style="font-family: 'Courier New', monospace;"
+                                  placeholder="# 在此粘贴或编辑 Manim 程序"></textarea>
+                        <div class="cm-container" x-codemirror="cellData.script"></div>
+                        <input type="hidden" x-model="cellData.url">
+                        <small class="form-text text-muted">
+                            程序要求：from manim import *；一个 Scene 子类；construct 方法；保存后按 ▶ 渲染。
+                        </small>
+                    </div>
+                    <div class="form-group">
+                        <label>Preview:</label>
+                        <div x-html="videoPreviewHtml('manim', cellData.url)"></div>
                     </div>
                     <div class="form-group">
                         <label>Caption (optional):</label>
@@ -581,9 +655,9 @@ document.addEventListener('alpine:init', () => {
             });
             el.appendChild(view.dom);
             el._cmView = view;  // 拆分功能读取光标位置用
-            // Hide the fallback textarea only now that the editor mounted
-            const sibling = el.parentElement.querySelector(
-                'textarea[x-model="cellData.source"]');
+            // Hide the fallback textarea (any x-model-bound one next to the
+            // editor container) only now that the editor mounted
+            const sibling = el.parentElement.querySelector('textarea[x-model]');
             if (sibling) sibling.classList.add('d-none');
         }
         effect(() => {
@@ -662,6 +736,37 @@ function notebookEditor() {
 
         isSelected(cellId) {
             return this.selectedCell === cellId;
+        },
+
+        // 视频单元格预览：按 source_type 生成嵌入 HTML（编辑面板实时预览）。
+        // 本地媒体路径（/media/… 或 media/…）一律按直链视频播放——历史数据
+        // 里存在「本地文件 + source_type 误标 youtube」的组合（用户反馈
+        // 「预览里无法播放」），不能被类型标签误导。
+        videoPreviewHtml(type, url) {
+            url = (url || '').trim();
+            if (!url) {
+                return '<p class="text-muted small mb-0">填写 Video URL/ID 或「AI 生成动画」后在此预览</p>';
+            }
+            const isLocal = /^(\/media\/|media\/)/i.test(url);
+            if (!isLocal && type === 'youtube') {
+                return '<div class="ratio ratio-16x9"><iframe src="https://www.youtube.com/embed/'
+                    + encodeURIComponent(url)
+                    + '" title="YouTube 预览" allowfullscreen></iframe></div>';
+            }
+            if (!isLocal && type === 'vimeo') {
+                return '<div class="ratio ratio-16x9"><iframe src="https://player.vimeo.com/video/'
+                    + encodeURIComponent(url)
+                    + '" title="Vimeo 预览" allowfullscreen></iframe></div>';
+            }
+            if (isLocal || type === 'uploaded' || type === 'manim_generated'
+                    || type === 'doubao_seedance' || type === 'manim') {
+                const src = url.replace(/"/g, '&quot;');
+                return '<video controls class="w-100" preload="metadata" src="'
+                    + (isLocal && url.indexOf('/') !== 0 ? '/' : '') + src
+                    + '" onerror="this.outerHTML=\'<p class=&quot;text-danger small mb-0&quot;>'
+                    + '视频无法加载（文件不存在或格式不支持），请重新生成或更换 URL</p>\'"></video>';
+            }
+            return '<p class="text-muted small mb-0">该来源类型暂不支持预览</p>';
         },
 
         // ---- 拆分合并（merge/split cells）----
@@ -1219,6 +1324,118 @@ function notebookEditor() {
         }
     }
 
+    // ---- Manim 动画单元格：AI 生成程序 + 渲染 ----
+
+    async function aiCellManim(cellId) {
+        const instruction = document.getElementById('aiManimTopic' + cellId).value.trim();
+        if (!instruction) { alert('请输入动画描述或修改指令'); return; }
+        const btn = document.getElementById('aiManimBtn' + cellId);
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 生成中…';
+        try {
+            const hidden = document.querySelector(`[data-cell-id="${cellId}"] textarea[x-model="cellData.script"]`);
+            const current = hidden ? hidden.value : '';
+            const resp = await fetch(`/learning/api/cells/${cellId}/ai-manim/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({instruction: instruction, current: current})
+            });
+            const data = await resp.json();
+            if (data.success) {
+                const target = document.querySelector(`[data-cell-id="${cellId}"] textarea[x-model="cellData.script"]`);
+                target.value = data.script;
+                target.dispatchEvent(new Event('input'));
+                alert('程序已生成——检查后保存，再点「渲染动画」');
+            } else {
+                alert('生成失败: ' + (data.error || '请重试'));
+            }
+        } catch (e) {
+            alert('生成失败，请重试');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-stars"></i> AI 生成程序';
+        }
+    }
+
+    async function renderManim(cellId, options = {}) {
+        const cellEl = document.querySelector(`[data-cell-id="${cellId}"]`);
+        let script = '';
+        if (options.fromEditor) {
+            const ta = cellEl.querySelector('textarea[x-model="cellData.script"]');
+            script = ta ? ta.value : '';
+        } else {
+            // 工具栏 ▶：用 cellsData 里已保存的程序
+            const root = document.querySelector('div[x-data="notebookEditor()"]');
+            const comp = root && window.Alpine ? Alpine.$data(root) : null;
+            const entry = comp && comp.cellsData.find(c => c.id === cellId);
+            script = entry ? (entry.data.script || '') : '';
+        }
+        if (!script || !script.trim()) { alert('动画程序为空——请先编辑或 AI 生成程序'); return; }
+        const badge = document.getElementById('manimRenderBadge' + cellId);
+        const btn = document.getElementById('manimRenderBtn' + cellId);
+        if (btn) { btn.disabled = true; }
+        if (badge) { badge.textContent = '⏳ 渲染中…'; }
+        try {
+            const resp = await fetch(`/learning/api/cells/${cellId}/manim-render/`, {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({script: script})
+            });
+            const data = await resp.json();
+            if (!data.success) {
+                if (badge) badge.textContent = '';
+                alert('渲染失败: ' + (data.error || '请重试'));
+                if (btn) btn.disabled = false;
+                return;
+            }
+            if (data.queued) {
+                await pollManimRender(cellId, badge);
+            } else {
+                finishManimRender(cellId, data.status, badge);
+            }
+        } catch (e) {
+            if (badge) badge.textContent = '';
+            alert('渲染失败，请重试');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function pollManimRender(cellId, badge) {
+        for (let i = 0; i < 200; i++) {
+            await new Promise(r => setTimeout(r, 3000));
+            try {
+                const resp = await fetch(`/learning/api/cells/${cellId}/manim-status/`);
+                const data = await resp.json();
+                const status = (data.status || {}).status;
+                if (status === 'done') { finishManimRender(cellId, data.status, badge); return; }
+                if (status === 'error') {
+                    badge.textContent = '';
+                    alert('渲染失败: ' + ((data.status || {}).error || '请重试'));
+                    return;
+                }
+                if (status === 'retrying') badge.textContent = '⏳ 渲染中（重试）…';
+            } catch (e) { /* transient — keep polling */ }
+        }
+        badge.textContent = '';
+        alert('渲染超时，请刷新页面查看进度');
+    }
+
+    function finishManimRender(cellId, status, badge) {
+        if (badge) badge.textContent = '';
+        if (!status || status.status !== 'done') {
+            alert('渲染失败: ' + ((status || {}).error || '请重试'));
+            return;
+        }
+        const cellEl = document.querySelector(`[data-cell-id="${cellId}"]`);
+        const urlInput = cellEl.querySelector('input[x-model="cellData.url"]');
+        if (urlInput) {
+            urlInput.value = status.url || '';
+            urlInput.dispatchEvent(new Event('input'));
+        }
+        alert('渲染完成——预览已更新，检查后保存');
+    }
+
     async function aiCellVideo(cellId) {
         const topic = document.getElementById('aiVideoTopic' + cellId).value.trim();
         if (!topic) { alert('请先输入动画主题'); return; }
@@ -1284,7 +1501,9 @@ function notebookEditor() {
         urlInput.dispatchEvent(new Event('input'));
         if (typeSelect) { typeSelect.value = status.source_type || 'manim_generated'; typeSelect.dispatchEvent(new Event('input')); }
         if (captionInput) {
-            captionInput.value = document.getElementById('aiVideoTopic' + cellId).value;
+            // 多行描述折叠为单行标题（标题框是单行输入）
+            captionInput.value = document.getElementById('aiVideoTopic' + cellId)
+                .value.replace(/\s+/g, ' ').trim();
             captionInput.dispatchEvent(new Event('input'));
         }
         alert('动画已生成——检查后保存');

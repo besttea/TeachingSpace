@@ -196,6 +196,7 @@ class Cell(models.Model):
         ('code', 'Code'),
         ('image', 'Image'),
         ('video', 'Video'),
+        ('manim', 'Manim Animation'),
     ]
 
     lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='cells')

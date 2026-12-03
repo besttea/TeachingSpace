@@ -43,7 +43,7 @@
                         {% endif %}
                     </span>
                     {% if can_edit %}
-                    <a href="{% url 'admin:learning_course_change' course.id %}" class="btn btn-sm btn-primary">
+                    <a href="{% url 'learning:instructor-course-manage' course.slug %}#course-settings" class="btn btn-sm btn-primary">
                         <i class="bi bi-pencil"></i> Edit Course
                     </a>
                     {% endif %}
@@ -99,6 +99,80 @@
                     当前状态：{% if course.is_published %}<span class="badge bg-success">已发布</span>{% else %}<span class="badge bg-warning text-dark">草稿</span>{% endif %}
                     发布后学生才能在课程列表看到本课
                 </span>
+            </div>
+
+            <!-- 课程设置：标题 / 简介 / 封面（课程浏览页与详情页展示） -->
+            <div class="card border-primary mb-4" id="course-settings">
+                <div class="card-header bg-primary bg-opacity-10">
+                    <strong><i class="bi bi-card-image"></i> 课程设置（简介与封面）</strong>
+                    <span class="small text-muted ms-2">保存后显示在课程浏览页卡片与课程详情页</span>
+                </div>
+                <div class="card-body">
+                    <form method="post" action="{% url 'learning:instructor-course-edit' course.slug %}"
+                          enctype="multipart/form-data">
+                        {% csrf_token %}
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">课程标题</label>
+                                <input type="text" class="form-control" name="title"
+                                       value="{{ course.title }}" required maxlength="200">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">难度</label>
+                                <select class="form-select" name="difficulty">
+                                    {% for value, label in difficulty_choices %}
+                                    <option value="{{ value }}" {% if course.difficulty_level == value %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">预计学时（小时）</label>
+                                <input type="number" class="form-control" name="estimated_duration_hours"
+                                       value="{{ course.estimated_duration_hours }}" min="0" max="1000">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">课程简介（显示在课程浏览卡片与详情页）</label>
+                                <div class="input-group mb-2">
+                                    <input type="text" class="form-control form-control-sm"
+                                           id="aiDescInstruction" placeholder="AI 生成简介：可选补充要求，如「突出土木工程特色」「面向低年级」">
+                                    <button class="btn btn-sm btn-outline-success" type="button"
+                                            onclick="aiCourseDescription()">
+                                        <i class="bi bi-stars"></i> AI 生成简介
+                                    </button>
+                                </div>
+                                <textarea class="form-control" name="description" rows="4"
+                                          id="courseDescription">{{ course.description }}</textarea>
+                            </div>
+                            <div class="col-md-8">
+                                <label class="form-label">封面图片（课程浏览卡片顶部）</label>
+                                <div class="input-group mb-2">
+                                    <button class="btn btn-sm btn-outline-success" type="button"
+                                            id="aiCoverBtn" onclick="aiCourseCover()">
+                                        <i class="bi bi-stars"></i> AI 生成封面
+                                    </button>
+                                    <input type="text" class="form-control form-control-sm"
+                                           id="aiCoverInstruction"
+                                           placeholder="可选：描述封面画面，如「钢筋混凝土框架结构建模」">
+                                </div>
+                                <input type="file" class="form-control" name="thumbnail" accept="image/*">
+                                <div class="form-text">支持 jpg/png 等常见图片，≤5MB；不选择则保持现有封面</div>
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                {% if course.thumbnail %}
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="remove_thumbnail" id="removeThumb">
+                                    <label class="form-check-label" for="removeThumb">移除当前封面（恢复默认图标）</label>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="mt-3">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-check-lg"></i> 保存课程设置
+                            </button>
+                        </div>
+                    </form>
+                </div>
             </div>
 
             <!-- 班级学情（申报书 P0·B2：学生×知识点掌握度矩阵 + 预警名单） -->
@@ -945,8 +1019,51 @@
         location.reload();
     }
 
-    function toggleCoursePublish(btn) {
-        fetch("{% url 'learning:instructor-course-publish' course.slug %}", {
+    // ---- 课程设置：AI 生成简介 / AI 生成封面 ----
+
+    function aiCourseDescription() {
+        const instruction = document.getElementById('aiDescInstruction').value.trim();
+        fetch("{% url 'learning:instructor-course-ai-description' course.slug %}", {
+            method: 'POST',
+            headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+            body: JSON.stringify({instruction: instruction})
+        }).then(r => r.json()).then(data => {
+            if (data.success) {
+                const textarea = document.getElementById('courseDescription');
+                textarea.value = data.content;
+                textarea.dispatchEvent(new Event('input'));
+                alert('简介已生成——检查后点「保存课程设置」');
+            } else {
+                alert('生成失败: ' + (data.error || '请重试'));
+            }
+        }).catch(() => alert('生成失败，请重试'));
+    }
+
+    function aiCourseCover() {
+        const instruction = document.getElementById('aiCoverInstruction').value.trim();
+        const btn = document.getElementById('aiCoverBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 生成中…';
+        fetch("{% url 'learning:instructor-course-ai-cover' course.slug %}", {
+            method: 'POST',
+            headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+            body: JSON.stringify({instruction: instruction})
+        }).then(r => r.json()).then(data => {
+            if (data.success) {
+                preserveStateAndReload();
+            } else {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-stars"></i> AI 生成封面';
+                alert('生成失败: ' + (data.error || '请重试'));
+            }
+        }).catch(() => {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-stars"></i> AI 生成封面';
+            alert('生成失败，请重试');
+        });
+    }
+
+    function toggleCoursePublish(btn) {        fetch("{% url 'learning:instructor-course-publish' course.slug %}", {
             method: 'POST',
             headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
             body: JSON.stringify({action: '{{ course.is_published|yesno:"unpublish,publish" }}'})
