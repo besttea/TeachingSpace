@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.6] - 2026-12-02
 
+### Added (Manim 动画单元格 — 用户指示「自定义场景 AI 生成程序 / 自定义贴入程序」)
+- **新单元格类型 `manim`**（Add Manim Cell）：`Cell.CELL_TYPES` 新增 Manim Animation；`ManimCellHandler`（data: script/url/caption）；类型转换与新建默认数据补齐
+- **自写/粘贴程序**：编辑面板 CodeMirror 编辑器直接编写/粘贴 Manim 程序（`x-codemirror` 指令改为隐藏任意相邻 `textarea[x-model]`，兼容新字段）
+- **AI 生成程序**（`cell-ai-manim` 端点，指令式）：`VideoSkill.generate_script(instruction, existing)`——描述场景生成新脚本；已有程序时按指令修改返回**完整新脚本**；校验器 + 修复循环不变（抽取自 `VideoSkill.run` 的 Manim 分支）
+- **本地渲染**（`cell-manim-render` / `cell-manim-status`）：脚本校验（服务端先验，坏脚本 400）→ `render_cell_manim_task` 异步渲染（Manim + FFmpeg，纯本地、不依赖 AI 密钥）→ 回填 `cell.data.url` + Video 记录 + 站内通知；编辑器面板与视图模式双预览，学生页播放；限流 `cell_ai_manim` 200/h、`cell_manim_render` 20/h（注册表）
+- 测试 16 个：新建默认/类型转换/AI 生成与指令传递/权限与未配置/渲染落盘与 Video 记录/坏脚本与空脚本 400/状态端点/编辑器与学生页模板渲染/技能提示词/限流注册表；快速测试 845 → 861
+
 ### Fixed (视频预览无法播放 — 用户反馈；根因：本地文件被 source_type 标签误导)
 - **根因**：历史数据存在「本地 mp4 路径 + source_type 误标 youtube」的组合——预览按类型拼出 `youtube.com/embed//media/...` 坏嵌入地址，播放器无法加载（文件本身完好，已验证 media 服务返回 200 video/mp4）
 - **修复（三处预览统一规则：本地媒体路径一律按直链视频播放，不被类型标签误导）**：编辑器 JS 预览（`videoPreviewHtml`，含 `media/` 无前导斜杠归一化 + 加载失败 onerror 提示「文件不存在或格式不支持」）、编辑器视图模式、学生课程页（lesson_detail）

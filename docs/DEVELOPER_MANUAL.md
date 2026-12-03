@@ -60,7 +60,7 @@ video_generator  Manim 视频校验与渲染
 | 异步 | Celery + Redis（开发默认 eager 内联，无需 broker） |
 | 视频 | Manim Community（CLI 子进程渲染）+ FFmpeg |
 | PDF | reportlab（STSong-Light CID 中文字体，无需字体文件） |
-| 测试 | pytest + pytest-cov（845 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
+| 测试 | pytest + pytest-cov（861 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
 
 ## 3. 目录结构
 
@@ -619,7 +619,7 @@ docker compose exec web python manage.py createsuperuser
 
 | 项 | 状态 | 说明 |
 |----|------|------|
-| v3 路线图（T33-T51） | ✅ 全部收口 | 2026-12-01 五个冲刺完成（见 OPTIMIZATION_PLAN 执行记录）；快速测试 363 → 845 |
+| v3 路线图（T33-T51） | ✅ 全部收口 | 2026-12-01 五个冲刺完成（见 OPTIMIZATION_PLAN 执行记录）；快速测试 363 → 861 |
 | 申报书对齐（T52-T74） | ✅ 全部收口 | 对照《AI 赋能土木工程软件改革》申报书：助手接入平台课程库（T52）、考试编辑/章节范围/题型分值（T58-T61）、按角色个人密钥（T62）、发布修复（T63）、逐小节提炼（T64）、推荐引擎/学情报告/班级看板（T65-T67）、数据导出（T68-T69）、工程案例库一期+AI 演示动画（T70/T74）、路径图与练习推荐（T71-T72）、知识点行为统计（T73）；计划文档 `docs/对照申报书改进计划.md` |
 | 学习路径新归类方法 | 待排期 | 路径图布局注册表已预留（`path_layout.METHODS`），分类树/随机森林等机器学习归类方法按需注册新布局函数 |
 | 视频 CDN/对象存储 | 未实现 | 渲染产物与缩略图本地存储；生产 CDN 归档待做 |
