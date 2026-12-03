@@ -543,8 +543,8 @@
                     <div class="form-group">
                         <label>Manim 动画程序（可直接粘贴/编辑；AI 可生成或按指令修改）:</label>
                         <textarea class="form-control mb-2" rows="2"
-                                  id="aiManimTopic{{ cell.id }}"
-                                  placeholder="AI 生成程序：描述场景或修改指令，如「函数 f(x)=x² 的切线动画」或「把场景改成 3D 视角」"></textarea>
+                                  id="aiManimTopic{{ cell.id }}" x-model="cellData.prompt"
+                                  placeholder="AI 生成程序：描述场景或修改指令，如「函数 f(x)=x² 的切线动画」或「把场景改成 3D 视角」（文本随单元格保存，可继续修改后再次生成）"></textarea>
                         <div class="input-group mb-2">
                             <button class="btn btn-sm btn-outline-success" type="button"
                                     id="aiManimBtn{{ cell.id }}"
@@ -635,9 +635,22 @@ window.CodeMirror6 = {EditorView, basicSetup, python};
 document.addEventListener('alpine:init', () => {
     // x-codemirror="<string expression>" renders a CodeMirror editor that
     // syncs both ways with the reactive property (hidden x-model textarea
-    // remains the save-safe source of truth).
+    // remains the save-safe source of truth). The bound property is generic
+    // (cellData.source / cellData.script / …) — edits write back to exactly
+    // the property named in the expression.
     Alpine.directive('codemirror', (el, { expression }, { evaluate, evaluateLater, effect }) => {
         const get = evaluateLater(expression);
+        // set into the reactive property named by the expression (e.g.
+        // 'cellData.script' → $data.cellData.script = value)
+        const setValue = (root, expr, value) => {
+            const parts = expr.trim().split('.');
+            let obj = root;
+            for (let i = 0; i < parts.length - 1; i++) {
+                obj = obj[parts[i]];
+                if (!obj) return;
+            }
+            obj[parts[parts.length - 1]] = value;
+        };
         let view = null;
         if (window.CodeMirror6) {
             const {EditorView, basicSetup, python} = window.CodeMirror6;
@@ -647,8 +660,9 @@ document.addEventListener('alpine:init', () => {
                     EditorView.updateListener.of(u => {
                         if (u.docChanged) {
                             const data = Alpine.$data(el);
-                            if (data && data.cellData) {
-                                data.cellData.source = u.state.doc.toString();
+                            if (data) {
+                                setValue(data, expression,
+                                         u.state.doc.toString());
                             }
                         }
                     })],

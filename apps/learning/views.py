@@ -1213,7 +1213,7 @@ def create_cell(request):
             'video': {'url': '', 'source_type': 'youtube', 'caption': ''},
             'manim': {'script': 'from manim import *\n\n\nclass MyScene(Scene):\n'
                                   '    def construct(self):\n        pass\n',
-                      'url': '', 'caption': ''},
+                      'prompt': '', 'url': '', 'caption': ''},
         }
 
         cell_data = default_data.get(cell_type, {})
@@ -1274,7 +1274,7 @@ def update_cell(request, pk):
                 'code': {'source': '', 'output': '', 'execution_count': 0},
                 'image': {'url': '', 'caption': '', 'alt_text': ''},
                 'video': {'url': '', 'source_type': 'youtube', 'caption': ''},
-                'manim': {'script': '', 'url': '', 'caption': ''},
+                'manim': {'script': '', 'prompt': '', 'url': '', 'caption': ''},
             }
             new_data = defaults[new_type]
 

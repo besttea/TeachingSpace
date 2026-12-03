@@ -65,7 +65,8 @@ class ManimCellModelTests(ManimCellSetup):
         self.assertEqual(response.status_code, 200)
         text.refresh_from_db()
         self.assertEqual(text.cell_type, "manim")
-        self.assertEqual(text.data, {"script": "", "url": "", "caption": ""})
+        self.assertEqual(text.data, {"script": "", "prompt": "",
+                                     "url": "", "caption": ""})
 
 
 class ManimCellAIEndpointTests(ManimCellSetup):
@@ -193,6 +194,9 @@ class ManimCellRenderTemplateTests(TestCase):
         self.assertIn("渲染动画", html)
         self.assertIn('x-codemirror="cellData.script"', html)
         self.assertIn("manim-render", html)
+        # 指令文本绑定 cellData.prompt（随单元格保存，用户反馈「生成完
+        # 原来的文本被清了」）
+        self.assertIn('x-model="cellData.prompt"', html)
 
     def test_lesson_detail_renders_manim_player(self):
         instructor = User.objects.create_user(

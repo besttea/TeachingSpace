@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.6] - 2026-12-02
 
+### Fixed (Manim 单元格：程序编辑丢失 + 指令文本被清 — 用户反馈「生成完，原来的文本给清了」)
+- **根因 1（程序编辑丢失）**：`x-codemirror` 指令把编辑内容硬编码写回 `cellData.source`——Manim 单元格绑定的是 `cellData.script`，在 CodeMirror 里粘贴/修改的程序从未进入数据，保存即丢、AI 也拿不到「已有程序」做修改。**修复**：指令改为把内容写回**表达式命名的那个属性**（`cellData.source`/`cellData.script` 通用），代码单元格行为不变
+- **根因 2（指令文本被清）**：AI 描述文本是纯 UI 状态，保存/刷新即丢失。**修复**：指令文本绑定 `cellData.prompt`（ManimCellHandler/新建默认/类型转换默认同步补齐），随单元格保存——生成后可继续修改文本、再次点「AI 生成程序」即按新文本**修改现有程序**（`generate_script(existing=…)` 修订路径）
+- 测试更新：类型转换默认含 prompt、编辑器模板断言指令框绑定 cellData.prompt；learning 全套通过
+
 ### Added (Manim 动画单元格 — 用户指示「自定义场景 AI 生成程序 / 自定义贴入程序」)
 - **新单元格类型 `manim`**（Add Manim Cell）：`Cell.CELL_TYPES` 新增 Manim Animation；`ManimCellHandler`（data: script/url/caption）；类型转换与新建默认数据补齐
 - **自写/粘贴程序**：编辑面板 CodeMirror 编辑器直接编写/粘贴 Manim 程序（`x-codemirror` 指令改为隐藏任意相邻 `textarea[x-model]`，兼容新字段）
