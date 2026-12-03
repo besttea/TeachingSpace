@@ -106,6 +106,35 @@ class ExerciseListView(LoginRequiredMixin, ListView):
         return context
 
 
+@login_required
+def learning_report_view(request):
+    """Student learning report (申报书 P0·B1): per-course 学情报告 —
+    mastery distribution, wrong-question stats, submission/exam overview,
+    weak-point diagnosis + correction suggestions."""
+    from apps.learning.models import Enrollment
+    from .learning_report import course_report
+
+    enrollments = Enrollment.objects.filter(
+        student=request.user, is_active=True).select_related('course')
+    if not enrollments.exists():
+        return render(request, 'training/learning_report.html', {
+            'report': None, 'courses': []})
+
+    course = None
+    course_id = request.GET.get('course')
+    if course_id:
+        course = next((e.course for e in enrollments
+                       if str(e.course.id) == str(course_id)), None)
+    course = course or enrollments[0].course
+
+    context = {
+        'report': course_report(request.user, course),
+        'courses': [e.course for e in enrollments],
+        'selected_course': course,
+    }
+    return render(request, 'training/learning_report.html', context)
+
+
 class ExerciseDetailView(LoginRequiredMixin, DetailView):
     """Display exercise details with code editor"""
     model = Exercise

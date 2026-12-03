@@ -197,6 +197,11 @@ def dashboard_view(request):
         context['enrollments'] = enrollments
         context['total_courses'] = enrollments.count()
 
+        # 自适应学习建议（申报书 P0·A1）：前置已满足的未掌握知识点 +
+        # 具体动作（重做错题/去练习/去学习），规则文案无 AI 依赖。
+        from apps.training.recommender import learning_suggestions
+        context['suggestions'] = learning_suggestions(request.user, limit=3)
+
         # Get recent lesson progress
         recent_lessons = LessonProgress.objects.filter(
             enrollment__student=request.user

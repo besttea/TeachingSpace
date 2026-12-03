@@ -1,0 +1,131 @@
+{% extends 'base.html' %}
+
+{% block title %}学习报告{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="bi bi-clipboard-data"></i> 学习报告</h2>
+        {% if courses %}
+        <form method="get" class="d-flex">
+            <select name="course" class="form-select form-select-sm me-2" onchange="this.form.submit()">
+                {% for c in courses %}
+                <option value="{{ c.id }}" {% if selected_course.id == c.id %}selected{% endif %}>{{ c.title }}</option>
+                {% endfor %}
+            </select>
+        </form>
+        {% endif %}
+    </div>
+
+    {% if not report %}
+    <div class="alert alert-info">你还没有选课——先在课程列表选一门课程，报告将汇总你的学习过程。</div>
+    {% else %}
+    <div class="row g-3 mb-4">
+        <div class="col-md-3 col-6">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">知识点掌握度</div>
+                <div class="fs-4 fw-bold">{{ report.mastered_ratio }}%</div>
+                <div class="small text-muted">{{ report.state_counts.已掌握|default:0 }} 已掌握 / {{ report.total_kps }} 个知识点</div>
+            </div></div>
+        </div>
+        <div class="col-md-3 col-6">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">练习提交</div>
+                <div class="fs-4 fw-bold">{{ report.submission_stats.total }}</div>
+                <div class="small text-muted">通过率 {{ report.submission_stats.pass_rate|default:"—" }}%</div>
+            </div></div>
+        </div>
+        <div class="col-md-3 col-6">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">考试</div>
+                <div class="fs-4 fw-bold">{{ report.exam_stats.taken }}</div>
+                <div class="small text-muted">通过 {{ report.exam_stats.passed }} 次</div>
+            </div></div>
+        </div>
+        <div class="col-md-3 col-6">
+            <div class="card h-100"><div class="card-body py-2">
+                <div class="small text-muted">错题待攻克</div>
+                <div class="fs-4 fw-bold">{{ report.wrong_stats.active }}</div>
+                <div class="small text-muted">已归档 {{ report.wrong_stats.archived }}</div>
+            </div></div>
+        </div>
+    </div>
+
+    <!-- 掌握度分布 -->
+    <div class="card mb-4">
+        <div class="card-header bg-white"><h6 class="mb-0"><i class="bi bi-bar-chart"></i> 知识点掌握度分布</h6></div>
+        <div class="card-body">
+            <div class="progress mb-2" style="height: 18px;">
+                <div class="progress-bar bg-success" style="width: {{ report.mastered_ratio }}%">{{ report.mastered_ratio }}%</div>
+            </div>
+            <div class="small text-muted">
+                未开始 {{ report.state_counts.未开始|default:0 }} ·
+                学习中 {{ report.state_counts.学习中|default:0 }} ·
+                已掌握 {{ report.state_counts.已掌握|default:0 }}
+            </div>
+        </div>
+    </div>
+
+    <!-- 薄弱诊断与纠正建议（申报书：智能评估与即时反馈） -->
+    <div class="card mb-4">
+        <div class="card-header bg-white"><h6 class="mb-0"><i class="bi bi-lightbulb"></i> 薄弱知识点诊断与建议</h6></div>
+        <div class="card-body py-2">
+            {% for row in report.weak %}
+            <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                <div class="me-3">
+                    <strong>{{ row.kp.title }}</strong>
+                    <span class="badge bg-warning text-dark ms-1">{{ row.score }}%</span>
+                    <div class="small text-muted">{{ row.suggestion }}</div>
+                </div>
+                {% if row.action %}
+                <a href="{{ row.action.url }}" class="btn btn-sm btn-outline-primary text-nowrap">{{ row.action.label }}</a>
+                {% endif %}
+            </div>
+            {% empty %}
+            <div class="text-muted py-3 text-center">太棒了——没有薄弱知识点（或暂未产生学习记录）。</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- 最近练习与考试 -->
+    <div class="row g-3">
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header bg-white"><h6 class="mb-0">最近练习提交</h6></div>
+                <div class="card-body py-2">
+                    <ul class="list-group list-group-flush">
+                        {% for sub in report.submission_stats.recent %}
+                        <li class="list-group-item d-flex justify-content-between py-2">
+                            <span>{{ sub.exercise.title|truncatechars:30 }}</span>
+                            <span class="badge {% if sub.status == 'passed' %}bg-success{% else %}bg-danger{% endif %}">{{ sub.get_status_display }}</span>
+                        </li>
+                        {% empty %}
+                        <li class="list-group-item text-muted">暂无提交</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card h-100">
+                <div class="card-header bg-white"><h6 class="mb-0">最近考试</h6></div>
+                <div class="card-body py-2">
+                    <ul class="list-group list-group-flush">
+                        {% for attempt in report.exam_stats.recent %}
+                        <li class="list-group-item d-flex justify-content-between py-2">
+                            <a href="{% url 'examination:exam-results' attempt.id %}" class="text-decoration-none">
+                                {{ attempt.exam.title|truncatechars:30 }}
+                            </a>
+                            <span class="badge {% if attempt.is_passing %}bg-success{% else %}bg-danger{% endif %}">{{ attempt.score|default:"未计分" }}</span>
+                        </li>
+                        {% empty %}
+                        <li class="list-group-item text-muted">暂无考试记录</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -241,6 +241,33 @@
         </div>
     </div>
 
+    <!-- 自适应学习建议（申报书 P0·A1：下一步学什么） -->
+    {% if suggestions %}
+    <div class="card shadow-sm mt-4">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="bi bi-compass"></i> 下一步学习建议</h5>
+            <a href="{% url 'training:learning-report' %}" class="small">查看完整学情报告 →</a>
+        </div>
+        <div class="card-body py-2">
+            <ul class="list-group list-group-flush">
+                {% for s in suggestions %}
+                <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                    <div>
+                        <span class="badge bg-info">{{ s.course.title }}</span>
+                        <strong class="ms-1">{{ s.kp.title }}</strong>
+                        {% if s.kp.chapter %}<span class="small text-muted ms-1">{{ s.kp.chapter.title }}</span>{% endif %}
+                        <span class="badge {% if s.state == '学习中' %}bg-warning text-dark{% else %}bg-secondary{% endif %} ms-1">{{ s.state }}</span>
+                    </div>
+                    <a href="{{ s.action.url }}" class="btn btn-sm btn-outline-primary text-nowrap">
+                        {{ s.action.label }} <i class="bi bi-arrow-right"></i>
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- 学习日历（近 90 天活跃热力图） -->
     <div class="card shadow-sm mt-4">
         <div class="card-header bg-white">

@@ -127,6 +127,9 @@ class CourseDetailView(DetailView):
                     {'kp': kp, 'coverage': coverage.get(kp.id, {})}
                     for kp in kps
                 ]
+                # 班级学情（申报书 P0·B2）：学生×知识点掌握度矩阵 + 预警
+                from apps.training.classroom import class_mastery
+                context['class_mastery'] = class_mastery(self.object)
 
             if context.get('is_enrolled'):
                 # T35: knowledge-point learning path — each KP with its
@@ -772,6 +775,47 @@ def _post_field(request, key, default=''):
         except ValueError:
             pass
     return request.POST.get(key, default)
+
+
+@login_required
+def instructor_class_mastery_csv(request, slug):
+    """班级学情 CSV 导出（申报书批次②：数据支撑报告与文章）——每个
+    学员一行：掌握率、练习提交/通过、考试次数/通过、各知识点状态。"""
+    course = get_object_or_404(Course, slug=slug)
+    if not (request.user == course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    from apps.training.classroom import class_mastery
+    from apps.training.models import Submission
+    from apps.examination.models import StudentExam
+
+    data = class_mastery(course)
+    import csv
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(['用户名', '姓名', '掌握率%', '已掌握', '总知识点']
+                    + [kp.title for kp in data['kps']]
+                    + ['练习提交', '练习通过', '考试次数', '考试通过'])
+    for row in data['rows']:
+        student = row['student']
+        subs = Submission.objects.filter(student=student,
+                                         exercise__course=course)
+        attempts = StudentExam.objects.filter(student=student,
+                                              exam__course=course,
+                                              is_submitted=True)
+        writer.writerow(
+            [student.username, student.get_full_name(), row['ratio'],
+             row['mastered'], row['total']]
+            + [row['states'][kp.id] for kp in data['kps']]
+            + [subs.count(), subs.filter(status='passed').count(),
+               attempts.count(), sum(1 for a in attempts if a.is_passing())])
+    response = HttpResponse(
+        '﻿' + buf.getvalue(), content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = (
+        f'attachment; filename="class_mastery_{course.slug}.csv"')
+    return response
 
 
 @login_required

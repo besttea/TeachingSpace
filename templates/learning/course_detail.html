@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% load exam_filters %}
 
 {% block title %}{{ course.title }} - Python Learning{% endblock %}
 
@@ -98,6 +99,60 @@
                     当前状态：{% if course.is_published %}<span class="badge bg-success">已发布</span>{% else %}<span class="badge bg-warning text-dark">草稿</span>{% endif %}
                     发布后学生才能在课程列表看到本课
                 </span>
+            </div>
+
+            <!-- 班级学情（申报书 P0·B2：学生×知识点掌握度矩阵 + 预警名单） -->
+            <div class="card border-warning mb-4">
+                <div class="card-header bg-warning bg-opacity-10 d-flex justify-content-between align-items-center">
+                    <strong><i class="bi bi-people"></i> 班级学情</strong>
+                    <span class="small text-muted">掌握率低于 30% 进入预警名单</span>
+                </div>
+                <div class="card-body">
+                    {% if class_mastery.rows %}
+                    {% if class_mastery.warned %}
+                    <div class="alert alert-warning py-2 small mb-2">
+                        <strong>预警（{{ class_mastery.warned|length }} 人）：</strong>
+                        {% for row in class_mastery.warned %}
+                        <span class="badge bg-danger me-1">{{ row.student.get_full_name|default:row.student.username }}（{{ row.ratio }}%）</span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-nowrap">学生</th>
+                                    {% for kp in class_mastery.kps %}
+                                    <th class="text-nowrap" title="{{ kp.title }}">{{ kp.title|truncatechars:8 }}</th>
+                                    {% endfor %}
+                                    <th class="text-nowrap">掌握率</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in class_mastery.rows %}
+                                <tr>
+                                    <td class="text-nowrap">{{ row.student.get_full_name|default:row.student.username }}</td>
+                                    {% for kp in class_mastery.kps %}
+                                    {% with state=row.states|stat_get:kp.id %}
+                                    <td class="text-center" title="{{ kp.title }}：{{ state }}">
+                                        <span class="badge {% if state == '已掌握' %}bg-success{% elif state == '学习中' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                                            {% if state == '已掌握' %}✓{% elif state == '学习中' %}…{% else %}·{% endif %}
+                                        </span>
+                                    </td>
+                                    {% endwith %}
+                                    {% endfor %}
+                                    <td class="text-nowrap">
+                                        <span class="badge {% if row.warned %}bg-danger{% elif row.ratio >= 60 %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ row.ratio }}%</span>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-muted small">还没有学生选课，或课程尚无知识点。</div>
+                    {% endif %}
+                </div>
             </div>
 
             <!-- 知识点库（课程内容的结构化索引——习题/考题生成的地基） -->

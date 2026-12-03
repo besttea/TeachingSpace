@@ -539,7 +539,7 @@ Create a `.env` file based on `.env.example`:
   - ✅ Training agent (exercise generation with function-based test cases + hints, wired to `generate_exercises`)
   - ✅ Examination agent (question generation wired to `generate_exam` command AND the instructor web flow — `exam_create` form + per-exam「AI 生成题目」async button on the manage page, shared `exam_assembly.save_generated_questions`; drafts only; essay answers AI-graded on exam submit when an API key is configured, else `needs_review`)
   - ✅ Custom API base URL support
-  - ✅ **学生侧闭环（v3）**: 知识点掌握度 + 薄弱一键练（training/mastery.py）+ 错题本（training/wrong_book.py：练习最新未通过 + 考试错题自动收集、课程→知识点分组、「已掌握」归档存 User.preferences、去练习/看解析/复习单元（T46））+ 考试结果按知识点分析（examination/kp_analysis.py：已判分作答按知识点聚合、最弱优先，学生结果页 + 教师评阅台同源视图）
+  - ✅ **学生侧闭环（v3）**: 知识点掌握度 + 薄弱一键练（training/mastery.py）+ 错题本（training/wrong_book.py：练习最新未通过 + 考试错题自动收集、课程→知识点分组、「已掌握」归档存 User.preferences、去练习/看解析/复习单元（T46））+ 考试结果按知识点分析（examination/kp_analysis.py：已判分作答按知识点聚合、最弱优先，学生结果页 + 教师评阅台同源视图）+ **申报书 P0 三件套（T65-T67）**：自适应推荐引擎（training/recommender.py：前置满足+未掌握+有资源，重做/练习/学习三动作，仪表盘建议卡）、学生学情报告（training/learning_report.py，/training/learning-report/）、教师班级学情看板（training/classroom.py，课程管理页热力矩阵+预警名单）
   - ✅ **教师工具链（v3 全部收口）**: 站内通知（T40）+ 工作台全局搜索（T41）+ 考试管理筛选分组（T48）+ 练习列表课程分组（T51）+ 新教师引导横幅（T42）+ 考试表单 AI 补全/课程联动/即时校验（T43）+ 题目批量删除与批量 AI 修改、练习批量删除（T44）+ 题目质量评估（T36）+ 难度自动校准（T37，样本≥20 人工确认采纳）
   - ✅ 646 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, view/command coverage for examination/training/learning, notifications, wrong-book, bulk ops, calibration) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
 
