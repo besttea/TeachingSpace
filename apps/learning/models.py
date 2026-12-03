@@ -403,3 +403,38 @@ class LessonProgress(models.Model):
             return
         type(self).objects.filter(pk=self.pk).update(
             time_spent_seconds=F('time_spent_seconds') + seconds)
+
+
+class EngineeringCase(models.Model):
+    """工程案例（申报书批次③·D1）：土木工程软件教学的实践资源单元——
+    案例背景 + 软件操作步骤 + 图纸/图片 + 绑定知识点（+ AI 演示动画，
+    二期）。「虚拟仿真实验」在软件平台内的现实形态。"""
+    course = models.ForeignKey(
+        Course, on_delete=models.CASCADE, related_name='engineering_cases',
+        verbose_name="所属课程")
+    title = models.CharField(max_length=200, verbose_name="案例名称")
+    description = models.TextField(blank=True, verbose_name="案例简介")
+    background = models.TextField(blank=True, verbose_name="工程背景")
+    # [{'title': '步骤名', 'content': '操作说明'}, ...]
+    steps = models.JSONField(default=list, blank=True,
+                             verbose_name="软件操作步骤")
+    # [{'url': '/media/...', 'caption': '图注'}, ...]
+    images = models.JSONField(default=list, blank=True,
+                              verbose_name="图纸与图片")
+    ai_animation_url = models.URLField(blank=True, verbose_name="AI 演示动画")
+    knowledge_points = models.ManyToManyField(
+        KnowledgePoint, blank=True, related_name='engineering_cases',
+        verbose_name="绑定知识点")
+    order = models.PositiveIntegerField(default=0, verbose_name="排序")
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True,
+        related_name='engineering_cases_created')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'engineering_cases'
+        ordering = ['order', 'id']
+
+    def __str__(self):
+        return f'{self.course.title} - {self.title}'

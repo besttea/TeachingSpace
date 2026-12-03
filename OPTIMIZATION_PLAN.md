@@ -156,6 +156,9 @@
 | T65 | 无自适应推荐 | 申报书 P0·A1：个性化学习路径承诺「动态调整资源」——平台只会诊断（掌握度）不会推荐「下一步学什么」 | P0 | ✅ `training/recommender.py` 纯查询层：前置已满足 + 未掌握 + 有可操作资源（重做错题/去练习/去学习）的知识点推荐，最弱优先；规则文案无 AI 依赖；学生仪表盘「下一步学习建议」卡（链接学情报告）；8 个测试 |
 | T66 | 无学情报告 | 申报书 P0·B1：智能评估与即时反馈要求「详细的学情报告和纠正建议」 | P0 | ✅ `training/learning_report.py` + `/training/learning-report/` 页：掌握度分布、错题统计、练习/考试概览、**薄弱知识点诊断 + 纠正建议**（规则文案）、课程切换；4 个测试 |
 | T67 | 无班级学情看板 | 申报书 P0·B2：教师「教学决策支持」——学生×知识点掌握度矩阵与预警 | P0 | ✅ `training/classroom.py` + 课程管理页「班级学情」卡：学生×知识点热力矩阵（✓/…/· 三态）、掌握率排序、**预警名单**（<30%）；仅教师工作区渲染；5 个测试 |
+| T68 | 学情数据不可导出 | 申报书批次②·F1：报告与文章需要数据导出 | P1 | ✅ 班级学情 CSV 导出（`instructor-class-mastery-csv`：学员×掌握率/练习/考试/各知识点状态，BOM Excel 友好；管理页导出按钮；越权 403）；4 个测试 |
+| T69 | 无实验数据导出命令 | 申报书批次②·G1：支撑论文的数据集 | P1 | ✅ `export_teaching_data` 管理命令（students/submissions/attempts 三个 CSV，**默认脱敏**（用户名 SHA1 哈希，--no-anonymize 可关）、教师不进学生行、UTF-8 BOM）；3 个测试 |
+| T70 | 无工程案例资源 | 申报书批次③·D1：「虚拟仿真实验」的平台内现实形态缺失——工程背景/软件操作步骤/图纸/演示动画的实践资源单元 | P1 | ✅ 一期（案例资源 + 知识点绑定 + 师生界面）：`EngineeringCase` 模型（learning 0006：背景/步骤 JSON/图纸 JSON/动画 URL/知识点 M2M）；教师课程管理页「工程案例库」卡（添加/编辑/删除，JSON 步骤与图纸，绑定知识点）；学生课程页案例列表 + 案例详情页（已发布课程才可见，草稿 404）；聊天助手 `get_course_digest` 纳入案例清单；二期（AI 演示动画生成）待排期；8 个测试 |
 | T49 | `test_cell_ai.py` / `training/tests.py` 3 个测试 | AI 端点测试 mock 了 Skill 却未 mock `is_configured`，无密钥环境（CI）必然失败 | P1 | ✅ 补 `is_configured` mock（与既有模式一致）；无密钥全量 538 测试验证通过 |
 | T50 | ClassLib 扫描链 | 土木课件（21 个 .ppt）对 AI 全链路不可见（扫描器只认 .ipynb） | P1 | ✅ 解析器 `parse_slides_txt` + `parse_material` 分发；`scripts/convert_classlib_ppts.ps1`（PowerPoint COM）转出 19 个 `.ppt.slides.txt` 伴侣文件；聊天工具/建课表单/接地链全部接入；正文回退匹配。`混凝土基本原理/3.ppt` 源文件损坏（HRESULT 0x80070570），待用户替换后重跑转换 |
 
@@ -389,6 +392,8 @@
 - 2026-12-03 ｜ 用户报障修复 ｜ **T63 发布按钮静默失效**（用户报障：点发布课程没有结果——根因：前端 fetch 发 JSON body，端点读 `request.POST`（JSON 请求下恒为空），action 静默回落默认 'publish'：草稿发布碰巧能成、已发布下线完全无反应；修复：`learning._post_field` JSON/表单双兼容解析（课程发布 + 单元发布），`exam_publish` 同源修复；回归测试 5 个） ｜ 730 |
 - 2026-12-03 ｜ 用户反馈 ｜ **T64 知识点逐小节提炼**（用户反馈：AI 总结知识点应该每章每个小节都要总结——提炼任务改为**逐课程单元调用**（小节文本 → ClassLib 接地 → 无内容按标题自主），无小节章节走章节级兜底；`max_points_per_section` 上限旋钮（默认 5，兼容旧 per_chapter 配置）；跨小节去重保持；状态新增 sections_processed；测试 4 个） ｜ 734 |
 - 2026-12-03 ｜ 申报书 P0 三件套 ｜ **T65 自适应推荐引擎**（`training/recommender.py`：前置已满足+未掌握+有资源的推荐、重做错题/去练习/去学习三动作、最弱优先、规则文案；仪表盘「下一步学习建议」卡）；**T66 学生学情报告**（`training/learning_report.py` + `/training/learning-report/`：掌握度分布/错题统计/练习考试概览/薄弱诊断+纠正建议/课程切换）；**T67 教师班级学情看板**（`training/classroom.py` + 课程管理页「班级学情」卡：学生×知识点热力矩阵 + 预警名单<30%；仅教师工作区渲染）；测试 17 个 ｜ 751 |
+- 2026-12-03 ｜ 申报书批次②·数据支撑 ｜ **T68 班级学情 CSV 导出**（学员×掌握率/练习/考试/知识点状态，BOM Excel 友好，越权 403）；**T69 `export_teaching_data` 命令**（students/submissions/attempts 三 CSV，默认 SHA1 脱敏可关，教师不进学生行）；测试 7 个 ｜ 758 |
+- 2026-12-03 ｜ 申报书批次③·土木特色 ｜ **T70 工程案例库一期**（`EngineeringCase`（learning 0006）：背景/操作步骤 JSON/图纸 JSON/AI 动画 URL/知识点绑定；教师课程页「工程案例库」卡增删改；学生案例列表+详情页（草稿 404）；聊天助手 digest 纳入案例清单；测试 8 个） ｜ 766 |
 - 2026-12-02 ｜ 用户需求 ｜ **T61 题型与分值配置**（用户需求：考试应可输入题型及分数方便生成合适考题——`Exam.question_specs`（examination 0008）；创建/编辑表单 4 题型配置行（数量 0 = 不生成、全 0 = 自动配比）+ 生成弹窗预填可改（弹窗配置为准并持久化）；ExamSkill spec 模式跳过 planner 按配置逐题生成、分值服务端强制（提示词声明 + 落库覆盖）；归一化非法行静默剔除；10 个测试） ｜ 713 |
 - 2026-12-02 ｜ 用户反馈修复 ｜ **T62 设置页 API 密钥卡**（用户反馈：参数设置只有模型选择、没有 token 输入，上线后无法直接用——`apps/core/credentials_db.py`（env 优先、DB 兜底）；`ai_config.api_key/base_url`、豆包 token（cell_skills/learning 门槛）全部 DB 感知；设置页「API 密钥」卡仅管理员可见、密码框永不明文回显、留空保持不变、保存即生效；9 个测试） ｜ 722 |
 

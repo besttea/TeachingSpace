@@ -105,7 +105,13 @@
             <div class="card border-warning mb-4">
                 <div class="card-header bg-warning bg-opacity-10 d-flex justify-content-between align-items-center">
                     <strong><i class="bi bi-people"></i> 班级学情</strong>
-                    <span class="small text-muted">掌握率低于 30% 进入预警名单</span>
+                    <span class="d-flex align-items-center gap-2">
+                        <a href="{% url 'learning:instructor-class-mastery-csv' course.slug %}"
+                           class="btn btn-sm btn-outline-secondary">
+                            <i class="bi bi-download"></i> 导出 CSV
+                        </a>
+                        <span class="small text-muted">掌握率低于 30% 进入预警名单</span>
+                    </span>
                 </div>
                 <div class="card-body">
                     {% if class_mastery.rows %}
@@ -152,6 +158,122 @@
                     {% else %}
                     <div class="text-muted small">还没有学生选课，或课程尚无知识点。</div>
                     {% endif %}
+                </div>
+            </div>
+
+            <!-- 工程案例库（申报书批次③·D1：教师管理） -->
+            <div class="card border-success mb-4">
+                <div class="card-header bg-success bg-opacity-10">
+                    <strong><i class="bi bi-building"></i> 工程案例库</strong>
+                    <span class="small text-muted ms-2">工程背景 + 软件操作步骤，绑定知识点（「虚拟仿真实验」的实践资源形态）</span>
+                </div>
+                <div class="card-body">
+                    <details>
+                        <summary class="small text-muted mb-2">添加案例</summary>
+                        <form method="post" action="{% url 'learning:instructor-case-create' course.slug %}" class="row g-2 mb-3">
+                            {% csrf_token %}
+                            <div class="col-md-3">
+                                <input type="text" class="form-control form-control-sm" name="title"
+                                       placeholder="案例名称（如：单层厂房排架设计）" required>
+                            </div>
+                            <div class="col-md-4">
+                                <input type="text" class="form-control form-control-sm" name="description"
+                                       placeholder="一句话简介">
+                            </div>
+                            <div class="col-md-3">
+                                <input type="text" class="form-control form-control-sm" name="ai_animation_url"
+                                       placeholder="AI 演示动画 URL（可选）">
+                            </div>
+                            <div class="col-md-2">
+                                <button type="submit" class="btn btn-sm btn-success w-100">
+                                    <i class="bi bi-plus-lg"></i> 添加
+                                </button>
+                            </div>
+                            <div class="col-12">
+                                <textarea class="form-control form-control-sm" name="background" rows="2"
+                                          placeholder="工程背景（工程概况、设计条件等）"></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <textarea class="form-control form-control-sm" name="steps" rows="3"
+                                          placeholder='软件操作步骤（JSON 数组）：[{"title": "建模", "content": "…"}]'></textarea>
+                            </div>
+                            <div class="col-md-4">
+                                <textarea class="form-control form-control-sm" name="images" rows="3"
+                                          placeholder='图纸图片（JSON 数组）：[{"url": "/media/…", "caption": "图注"}]'></textarea>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small mb-0">绑定知识点</label>
+                                <div style="max-height: 120px; overflow-y: auto;">
+                                    {% for kp in knowledge_points %}
+                                    <div class="form-check small">
+                                        <input class="form-check-input" type="checkbox" name="knowledge_points"
+                                               value="{{ kp.id }}" id="case-kp-{{ kp.id }}">
+                                        <label class="form-check-label" for="case-kp-{{ kp.id }}">{{ kp.title }}</label>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </form>
+                    </details>
+                    <ul class="list-group">
+                        {% for case in engineering_cases %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                            <div>
+                                <a href="{% url 'learning:case-detail' case.id %}" class="text-decoration-none">
+                                    <strong>{{ case.title }}</strong>
+                                </a>
+                                <span class="small text-muted ms-2">{{ case.description|truncatechars:50 }}</span>
+                                {% for kp in case.knowledge_points.all %}
+                                <span class="badge bg-info ms-1">{{ kp.title }}</span>
+                                {% endfor %}
+                            </div>
+                            <div class="btn-group text-nowrap">
+                                <button class="btn btn-sm btn-outline-secondary" type="button"
+                                        onclick="document.getElementById('case-edit-{{ case.id }}').classList.toggle('d-none')">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <form method="post" action="{% url 'learning:instructor-case-delete' case.id %}"
+                                      onsubmit="return confirm('确认删除案例《{{ case.title|escapejs }}》？')">
+                                    {% csrf_token %}
+                                    <button class="btn btn-sm btn-outline-danger" type="submit">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </li>
+                        <li id="case-edit-{{ case.id }}" class="list-group-item d-none bg-light">
+                            <form method="post" action="{% url 'learning:instructor-case-edit' case.id %}" class="row g-2">
+                                {% csrf_token %}
+                                <div class="col-md-3">
+                                    <input type="text" class="form-control form-control-sm" name="title"
+                                           value="{{ case.title }}" required>
+                                </div>
+                                <div class="col-md-4">
+                                    <input type="text" class="form-control form-control-sm" name="description"
+                                           value="{{ case.description }}">
+                                </div>
+                                <div class="col-md-3">
+                                    <input type="text" class="form-control form-control-sm" name="ai_animation_url"
+                                           value="{{ case.ai_animation_url }}">
+                                </div>
+                                <div class="col-md-2">
+                                    <button class="btn btn-sm btn-primary w-100" type="submit">保存</button>
+                                </div>
+                                <div class="col-12">
+                                    <textarea class="form-control form-control-sm" name="background" rows="2">{{ case.background }}</textarea>
+                                </div>
+                                <div class="col-md-6">
+                                    <textarea class="form-control form-control-sm" name="steps" rows="3">{{ case.steps }}</textarea>
+                                </div>
+                                <div class="col-md-4">
+                                    <textarea class="form-control form-control-sm" name="images" rows="3">{{ case.images }}</textarea>
+                                </div>
+                            </form>
+                        </li>
+                        {% empty %}
+                        <li class="list-group-item text-muted">还没有工程案例——从「添加案例」开始（如结构设计、施工模拟类案例）。</li>
+                        {% endfor %}
+                    </ul>
                 </div>
             </div>
 
@@ -304,6 +426,36 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- 工程案例（申报书批次③·D1：学生视角实践资源） -->
+    {% if public_cases %}
+    <div class="card mb-4">
+        <div class="card-header bg-light">
+            <i class="bi bi-building"></i> 工程案例
+        </div>
+        <div class="card-body py-2">
+            <ul class="list-group list-group-flush">
+                {% for case in public_cases %}
+                <li class="list-group-item d-flex justify-content-between align-items-center py-2">
+                    <div>
+                        <a href="{% url 'learning:case-detail' case.id %}" class="text-decoration-none">
+                            <strong>{{ case.title }}</strong>
+                        </a>
+                        <span class="small text-muted ms-2">{{ case.description|truncatechars:60 }}</span>
+                        {% for kp in case.knowledge_points.all %}
+                        <span class="badge bg-info ms-1">{{ kp.title }}</span>
+                        {% endfor %}
+                    </div>
+                    <a href="{% url 'learning:case-detail' case.id %}"
+                       class="btn btn-sm btn-outline-success text-nowrap">
+                        查看案例 <i class="bi bi-arrow-right"></i>
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
         </div>
     </div>
     {% endif %}

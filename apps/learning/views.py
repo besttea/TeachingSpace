@@ -13,8 +13,8 @@ import json
 import logging
 
 from .models import (
-    Cell, CellVersion, Chapter, Course, Enrollment, KnowledgePoint, Lesson,
-    LessonProgress,
+    Cell, CellVersion, Chapter, Course, EngineeringCase, Enrollment,
+    KnowledgePoint, Lesson, LessonProgress,
 )
 from .cell_handlers import get_handler
 from apps.core.rate_limit import rate_limit
@@ -130,6 +130,11 @@ class CourseDetailView(DetailView):
                 # 班级学情（申报书 P0·B2）：学生×知识点掌握度矩阵 + 预警
                 from apps.training.classroom import class_mastery
                 context['class_mastery'] = class_mastery(self.object)
+                # 工程案例库（申报书批次③·D1）
+                context['engineering_cases'] = list(
+                    self.object.engineering_cases
+                    .prefetch_related('knowledge_points')
+                    .order_by('order', 'id'))
 
             if context.get('is_enrolled'):
                 # T35: knowledge-point learning path — each KP with its
@@ -156,6 +161,11 @@ class CourseDetailView(DetailView):
                 context['kp_path'] = path_rows
                 context['kp_path_has_blocked'] = any(
                     r['blocked'] for r in path_rows)
+
+            # 工程案例库（申报书批次③·D1，已发布课程对所有人可见）
+            context['public_cases'] = list(
+                self.object.engineering_cases
+                .prefetch_related('knowledge_points').order_by('order', 'id'))
 
             enrollment = None
             try:
@@ -1827,3 +1837,123 @@ def cell_video_status_view(request, pk):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     from .tasks import cell_video_status
     return JsonResponse({'success': True, 'status': cell_video_status(cell.id)})
+
+
+# ---------------------------------------------------------------------------
+# 工程案例库（申报书批次③·D1）
+# ---------------------------------------------------------------------------
+
+
+def _parse_case_steps(request) -> list:
+    try:
+        steps = json.loads(request.POST.get('steps', '[]') or '[]')
+        if not isinstance(steps, list):
+            return []
+        return [s for s in steps if isinstance(s, dict)
+                and str(s.get('title', '')).strip()][:30]
+    except ValueError:
+        return []
+
+
+def _parse_case_images(request) -> list:
+    try:
+        images = json.loads(request.POST.get('images', '[]') or '[]')
+        if not isinstance(images, list):
+            return []
+        return [i for i in images if isinstance(i, dict)
+                and str(i.get('url', '')).strip()][:20]
+    except ValueError:
+        return []
+
+
+def _parse_case_kps(request, course) -> list:
+    ids = []
+    for raw in request.POST.getlist('knowledge_points'):
+        try:
+            ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    return list(course.knowledge_points.filter(id__in=ids))
+
+
+@login_required
+@require_http_methods(["POST"])
+def instructor_case_create(request, slug):
+    """Create an engineering case for a course (instructor/staff)."""
+    from .models import EngineeringCase
+    course = get_object_or_404(Course, slug=slug)
+    if not (request.user == course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    title = (request.POST.get('title') or '').strip()
+    if not title:
+        messages.error(request, '案例名称不能为空')
+        return redirect('learning:instructor-course-manage', slug=slug)
+
+    case = EngineeringCase.objects.create(
+        course=course,
+        title=title[:200],
+        description=(request.POST.get('description') or '').strip(),
+        background=(request.POST.get('background') or '').strip(),
+        steps=_parse_case_steps(request),
+        images=_parse_case_images(request),
+        ai_animation_url=(request.POST.get('ai_animation_url') or '').strip(),
+        order=course.engineering_cases.count(),
+        created_by=request.user,
+    )
+    case.knowledge_points.set(_parse_case_kps(request, course))
+    messages.success(request, f'工程案例《{title}》已添加')
+    return redirect('learning:instructor-course-manage', slug=slug)
+
+
+@login_required
+@require_http_methods(["POST"])
+def instructor_case_edit(request, pk):
+    """Edit an engineering case (course manager only)."""
+    from .models import EngineeringCase
+    case = get_object_or_404(EngineeringCase, pk=pk)
+    if not (request.user == case.course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    title = (request.POST.get('title') or '').strip()
+    if not title:
+        messages.error(request, '案例名称不能为空')
+        return redirect('learning:instructor-course-manage',
+                        slug=case.course.slug)
+    case.title = title[:200]
+    case.description = (request.POST.get('description') or '').strip()
+    case.background = (request.POST.get('background') or '').strip()
+    case.steps = _parse_case_steps(request)
+    case.images = _parse_case_images(request)
+    case.ai_animation_url = (request.POST.get('ai_animation_url') or '').strip()
+    case.save()
+    case.knowledge_points.set(_parse_case_kps(request, case.course))
+    messages.success(request, f'工程案例《{title}》已更新')
+    return redirect('learning:instructor-course-manage', slug=case.course.slug)
+
+
+@login_required
+@require_http_methods(["POST"])
+def instructor_case_delete(request, pk):
+    """Delete an engineering case (course manager only)."""
+    from .models import EngineeringCase
+    case = get_object_or_404(EngineeringCase, pk=pk)
+    if not (request.user == case.course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    title = case.title
+    case.delete()
+    messages.success(request, f'工程案例《{title}》已删除')
+    return redirect('learning:instructor-course-manage', slug=case.course.slug)
+
+
+class EngineeringCaseDetailView(LoginRequiredMixin, DetailView):
+    """Engineering case detail (students read background/steps/images)."""
+    model = EngineeringCase
+    template_name = 'learning/engineering_case_detail.html'
+    context_object_name = 'case'
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = super().get_queryset().select_related('course').prefetch_related(
+            'knowledge_points')
+        if user.is_staff:
+            return qs
+        return qs.filter(course__is_published=True)

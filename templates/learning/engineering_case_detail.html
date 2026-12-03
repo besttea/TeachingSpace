@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ case.title }} - 工程案例{% endblock %}
+
+{% block content %}
+<div class="container py-4" style="max-width: 900px;">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2><i class="bi bi-building"></i> {{ case.title }}</h2>
+        <a href="{% url 'learning:course-detail' case.course.slug %}"
+           class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left"></i> 返回课程
+        </a>
+    </div>
+
+    <div class="text-muted small mb-3">
+        {{ case.course.title }} ｜
+        {% for kp in case.knowledge_points.all %}
+        <span class="badge bg-info">{{ kp.title }}</span>
+        {% endfor %}
+    </div>
+
+    {% if case.ai_animation_url %}
+    <div class="card mb-4">
+        <div class="card-header bg-white"><i class="bi bi-film"></i> AI 演示动画</div>
+        <div class="card-body">
+            <video controls class="w-100" preload="none">
+                <source src="{{ case.ai_animation_url }}" type="video/mp4">
+            </video>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if case.background %}
+    <div class="card mb-4">
+        <div class="card-header bg-white"><i class="bi bi-info-circle"></i> 工程背景</div>
+        <div class="card-body" style="white-space: pre-wrap;">{{ case.background }}</div>
+    </div>
+    {% endif %}
+
+    {% if case.steps %}
+    <div class="card mb-4">
+        <div class="card-header bg-white"><i class="bi bi-list-ol"></i> 软件操作步骤</div>
+        <div class="card-body py-2">
+            <ol class="mb-0">
+                {% for step in case.steps %}
+                <li class="py-2">
+                    <strong>{{ step.title }}</strong>
+                    {% if step.content %}<div class="text-muted" style="white-space: pre-wrap;">{{ step.content }}</div>{% endif %}
+                </li>
+                {% endfor %}
+            </ol>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if case.images %}
+    <div class="card mb-4">
+        <div class="card-header bg-white"><i class="bi bi-images"></i> 图纸与图片</div>
+        <div class="card-body">
+            {% for image in case.images %}
+            <figure class="mb-3">
+                <img src="{{ image.url }}" class="img-fluid rounded" alt="{{ image.caption|default:case.title }}">
+                {% if image.caption %}<figcaption class="small text-muted mt-1">{{ image.caption }}</figcaption>{% endif %}
+            </figure>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

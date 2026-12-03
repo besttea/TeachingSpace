@@ -307,6 +307,13 @@ def get_course_digest(course: str) -> Dict[str, Any]:
             f" | {stats['markdown']} 文本, {stats['code']} 代码")
         if lesson.description:
             lines.append(f"    说明: {lesson.description}")
+    # 工程案例（申报书批次③·D1）：助手可见案例清单
+    cases = list(course_obj.engineering_cases.all()[:20])
+    if cases:
+        lines.append("")
+        lines.append("## 工程案例")
+        for case in cases:
+            lines.append(f"- {case.title}：{case.description}")
     return {"digest": "\n".join(lines)[:MAX_RESULT_CHARS]}
 
 
