@@ -222,7 +222,7 @@ def _allowed_kps(user):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('exercise_submit', limit=10, window_seconds=60)
+@rate_limit('exercise_submit')
 def submit_solution(request, slug):
     """Submit code solution for grading"""
     exercise = get_object_or_404(Exercise, slug=slug)
@@ -454,7 +454,7 @@ def exercises_bulk_delete(request):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('exercise_ai_draft', limit=20, window_seconds=3600)
+@rate_limit('exercise_ai_draft')
 def exercise_ai_draft(request):
     """AI-generate an exercise draft for the create form (no DB save).
 
@@ -585,7 +585,7 @@ def exercise_create(request):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('exercise_ai_modify', limit=20, window_seconds=3600)
+@rate_limit('exercise_ai_modify')
 def exercise_ai_modify(request, pk):
     """AI-assisted exercise modification (skill mode).
 

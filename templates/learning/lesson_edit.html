@@ -6,6 +6,7 @@
 
 {% block extra_css %}
 <style>
+    [x-cloak] { display: none !important; }
     .notebook-container {
         max-width: 1200px;
         margin: 0 auto;
@@ -312,7 +313,17 @@
         </div>
         <p class="text-center text-muted small mb-3">
             点击单元格选中（绿色高亮）——新单元格将插入到所选单元格之后；再次点击取消选中（则追加到末尾）。
+            勾选多个相邻单元格可<b>合并</b>；编辑单元格时可在光标处<b>拆分</b>。
         </p>
+
+        <!-- Merge Bar (拆分合并：勾选 ≥2 个相邻单元格后出现) -->
+        <div class="text-center mb-3" x-show="mergeCount() >= 2" x-cloak>
+            <span class="badge bg-warning text-dark me-2">已勾选 <span x-text="mergeCount()"></span> 个单元格</span>
+            <button class="btn btn-sm btn-warning" @click="mergeSelected()">
+                <i class="bi bi-intersect"></i> 合并所选（按当前顺序）
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" @click="clearMergeSelection()">取消勾选</button>
+        </div>
 
         <!-- Cells Container (Sortable) -->
         <div id="cells-container">
@@ -327,6 +338,11 @@
                 <!-- Cell Toolbar -->
                 <div class="cell-toolbar">
                     <div>
+                        <label class="me-2 small text-muted" title="勾选多个相邻单元格后可合并" @click.stop>
+                            <input type="checkbox" class="merge-check" value="{{ cell.id }}"
+                                   @change="toggleMerge({{ cell.id }}, $event)">
+                            合并
+                        </label>
                         <span class="cell-type-badge badge bg-secondary">{{ cell.get_cell_type_display }}</span>
                         <span class="text-muted ms-2">Order: <span class="cell-order">{{ cell.order }}</span></span>
                     </div>
@@ -395,10 +411,10 @@
                         <label>Markdown Content:</label>
                         <div class="input-group mb-2">
                             <input type="text" class="form-control form-control-sm"
-                                   id="aiTopic{{ cell.id }}" placeholder="AI 生成内容：输入本单元格主题，如「列表与元组的区别」">
+                                   id="aiTopic{{ cell.id }}" placeholder="AI 处理指令：结合本小节前后内容与素材执行，如「补充示例」「改成表格」「总结本小节要点」">
                             <button class="btn btn-sm btn-outline-success" type="button"
                                     onclick="aiCellText({{ cell.id }})">
-                                <i class="bi bi-stars"></i> AI 生成
+                                <i class="bi bi-stars"></i> AI 处理
                             </button>
                         </div>
                         <textarea
@@ -416,10 +432,10 @@
                         <label>Python Code: <small class="text-muted">（Ctrl+Enter 保存 ｜ Shift+Enter 运行）</small></label>
                         <div class="input-group mb-2">
                             <input type="text" class="form-control form-control-sm"
-                                   id="aiTopic{{ cell.id }}" placeholder="AI 生成代码：输入主题，如「字典推导式」">
+                                   id="aiTopic{{ cell.id }}" placeholder="AI 处理指令：结合本小节前后内容执行，如「改成函数形式」「补充注释」「加一个打印示例」">
                             <button class="btn btn-sm btn-outline-success" type="button"
                                     onclick="aiCellCode({{ cell.id }})">
-                                <i class="bi bi-stars"></i> AI 生成
+                                <i class="bi bi-stars"></i> AI 处理
                             </button>
                         </div>
                         <textarea class="form-control" x-model="cellData.source"
@@ -494,6 +510,13 @@
                         <button class="btn-cancel" @click="cancelEdit()">
                             <i class="bi bi-x"></i> Cancel
                         </button>
+                        {% if cell.cell_type == 'text' or cell.cell_type == 'code' %}
+                        <button class="btn-save" style="background:#6f42c1;"
+                                @click="splitCell({{ cell.id }})"
+                                title="在光标处拆分为两个单元格">
+                            <i class="bi bi-scissors"></i> 光标处拆分
+                        </button>
+                        {% endif %}
                     </div>
                 </div>
 
@@ -557,6 +580,7 @@ document.addEventListener('alpine:init', () => {
                     })],
             });
             el.appendChild(view.dom);
+            el._cmView = view;  // 拆分功能读取光标位置用
             // Hide the fallback textarea only now that the editor mounted
             const sibling = el.parentElement.querySelector(
                 'textarea[x-model="cellData.source"]');
@@ -638,6 +662,96 @@ function notebookEditor() {
 
         isSelected(cellId) {
             return this.selectedCell === cellId;
+        },
+
+        // ---- 拆分合并（merge/split cells）----
+        mergeSelection: [],
+
+        toggleMerge(cellId, event) {
+            const checked = event.target.checked;
+            this.mergeSelection = this.mergeSelection.filter(id => id !== cellId);
+            if (checked) {
+                this.mergeSelection.push(cellId);
+            }
+        },
+
+        clearMergeSelection() {
+            this.mergeSelection = [];
+            document.querySelectorAll('#cells-container .merge-check').forEach(
+                box => { box.checked = false; });
+        },
+
+        mergeCount() {
+            return this.mergeSelection.length;
+        },
+
+        async mergeSelected() {
+            // DOM order = visual order (Sortable 拖拽后即时更新)
+            const checked = Array.from(
+                document.querySelectorAll('#cells-container .merge-check:checked')
+            ).map(box => parseInt(box.value, 10));
+            if (checked.length < 2) {
+                alert('至少勾选两个单元格');
+                return;
+            }
+            try {
+                const response = await fetch('/learning/api/cells/merge/', {
+                    method: 'POST',
+                    headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                    body: JSON.stringify({cell_ids: checked})
+                });
+                const data = await response.json();
+                if (data.success) {
+                    alert('合并成功！Reloading page...');
+                    location.reload();
+                } else {
+                    alert('合并失败: ' + (data.error || '请重试'));
+                }
+            } catch (error) {
+                alert('合并失败，请重试。');
+            }
+        },
+
+        async splitCell(cellId) {
+            const cellEl = document.querySelector(`[data-cell-id="${cellId}"]`);
+            let position = -1;
+            if (this.cellType === 'code') {
+                // CodeMirror 光标位置（拆分前先保存当前编辑内容到 cellData）
+                const cmContainer = cellEl.querySelector('.cm-container');
+                const view = cmContainer && cmContainer._cmView;
+                if (view) {
+                    this.cellData.source = view.state.doc.toString();
+                    position = view.state.selection.main.head;
+                }
+            } else {
+                // textarea 光标位置（未聚焦时按中点拆分）
+                const textarea = cellEl.querySelector(
+                    'textarea[x-model="cellData.markdown"]');
+                if (textarea) {
+                    this.cellData.markdown = textarea.value;
+                    position = textarea.selectionStart;
+                    if (textarea.selectionStart === textarea.selectionEnd
+                            && !textarea.matches(':focus') && !position) {
+                        position = Math.floor((textarea.value || '').length / 2);
+                    }
+                }
+            }
+            try {
+                const response = await fetch(`/learning/api/cells/${cellId}/split/`, {
+                    method: 'POST',
+                    headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                    body: JSON.stringify({position: position})
+                });
+                const data = await response.json();
+                if (data.success) {
+                    alert('拆分成功！Reloading page...');
+                    location.reload();
+                } else {
+                    alert('拆分失败: ' + (data.error || '请重试'));
+                }
+            } catch (error) {
+                alert('拆分失败，请重试。');
+            }
         },
 
         renderMarkdown(markdown) {
@@ -1033,39 +1147,43 @@ function notebookEditor() {
     }
 
     function aiCellText(cellId) {
-        const topic = document.getElementById('aiTopic' + cellId).value.trim();
-        if (!topic) { alert('请先输入主题'); return; }
+        const instruction = document.getElementById('aiTopic' + cellId).value.trim();
+        if (!instruction) { alert('请输入处理指令（如「补充示例」「改成表格」）'); return; }
+        const textarea = document.querySelector(`[data-cell-id="${cellId}"] .cell-editor textarea[x-model="cellData.markdown"]`);
+        const current = textarea ? textarea.value : '';
         fetch(`/learning/api/cells/${cellId}/ai-text/`, {
             method: 'POST',
             headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
-            body: JSON.stringify({topic: topic})
+            body: JSON.stringify({instruction: instruction, current: current})
         }).then(r => r.json()).then(data => {
             if (data.success) {
                 document.querySelector(`[data-cell-id="${cellId}"] .cell-editor textarea[x-model="cellData.markdown"]`).value = data.content;
                 document.querySelector(`[data-cell-id="${cellId}"] .cell-editor textarea`).dispatchEvent(new Event('input'));
-                alert('已生成文本内容——检查后保存');
+                alert('已按指令处理——检查后保存');
             } else {
-                alert('生成失败: ' + (data.error || '请重试'));
+                alert('处理失败: ' + (data.error || '请重试'));
             }
         });
     }
 
     function aiCellCode(cellId) {
-        const topic = document.getElementById('aiTopic' + cellId).value.trim();
-        if (!topic) { alert('请先输入主题'); return; }
+        const instruction = document.getElementById('aiTopic' + cellId).value.trim();
+        if (!instruction) { alert('请输入处理指令（如「改成函数形式」「补充注释」）'); return; }
+        const hidden = document.querySelector(`[data-cell-id="${cellId}"] textarea[x-model="cellData.source"]`);
+        const current = hidden ? hidden.value : '';
         fetch(`/learning/api/cells/${cellId}/ai-code/`, {
             method: 'POST',
             headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
-            body: JSON.stringify({topic: topic})
+            body: JSON.stringify({instruction: instruction, current: current})
         }).then(r => r.json()).then(data => {
             if (data.success) {
                 // 通过隐藏 textarea 的 x-model 写回 Alpine 状态，CodeMirror 自动同步
                 const hidden = document.querySelector(`[data-cell-id="${cellId}"] textarea[x-model="cellData.source"]`);
                 hidden.value = data.content;
                 hidden.dispatchEvent(new Event('input'));
-                alert('已生成代码——检查后保存');
+                alert('已按指令处理——检查后保存');
             } else {
-                alert('生成失败: ' + (data.error || '请重试'));
+                alert('处理失败: ' + (data.error || '请重试'));
             }
         });
     }

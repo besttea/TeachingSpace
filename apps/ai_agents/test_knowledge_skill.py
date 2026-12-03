@@ -70,5 +70,6 @@ class KnowledgeSkillTests(SimpleTestCase):
         self.mock_call.return_value = {'points': [
             {'title': f'p{i}'} for i in range(20)]}
         points = self.skill.extract('章', 'text')
-        self.assertEqual(len(points),
-                         self.skill.params['max_points_per_chapter'])
+        cap = (self.skill.params.get('max_points_per_section')
+               or self.skill.params['max_points_per_chapter'])
+        self.assertEqual(len(points), cap)

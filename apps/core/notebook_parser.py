@@ -8,11 +8,16 @@ across the project:
 2. PowerPoint-derived slide text (``.slides.txt`` companions written by
    ``scripts/convert_classlib_ppts.ps1``) via :func:`parse_slides_txt` —
    each slide becomes a section, speaker notes are appended to the cell.
-3. :func:`parse_material` dispatches to the right parser by file suffix.
+3. Course outlines (教学大纲, .docx) via :func:`parse_outline_docx` — course
+   metadata, teaching goals, chapter content tables, practice/实验 tables,
+   hour allocation, 课程思政, assessment rules and the embedded knowledge
+   graph, all structured for course generation.
+4. :func:`parse_material` dispatches to the right parser by file suffix.
 
 Consumers:
-1. Claude Code skill ``.claude/skills/notebook-reader`` runs the CLI to get
-   an AI-friendly digest of material before generating 教案 / lessons / exercises.
+1. Claude Code skills ``.claude/skills/notebook-reader`` (notebooks/slides) and
+   ``.claude/skills/outline-reader`` (教学大纲) run the CLI to get an
+   AI-friendly digest of material before generating 教案 / courses / lessons.
 2. Management commands ``import_notebook`` / ``load_notebook_data`` use it to
    extract cells, sections and code outputs for the database.
 
@@ -25,8 +30,8 @@ Conventions understood by this parser (see the skill for details):
   and a stray ``###`` line left at the top of some code cells.
 
 CLI:
-    python apps/core/notebook_parser.py <file.ipynb|file.ppt.slides.txt>
-        [--format digest|json|sections|cells]
+    python apps/core/notebook_parser.py <file.ipynb|file.ppt.slides.txt|file.docx>
+        [--format digest|json|sections|cells]   # 大纲(.docx)仅支持 digest|json
         [--max-output N]        # truncate per-cell output text (default 2000)
         [--include-noise]       # keep noise cells in cells/sections output
 """
@@ -37,8 +42,10 @@ import argparse
 import json
 import re
 import sys
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 # ---------------------------------------------------------------------------
 # Detection helpers
@@ -538,19 +545,435 @@ def parse_slides_txt(path: str | Path, max_output: int = 2000) -> NotebookDoc:
     return doc
 
 
-def parse_material(path: str | Path, max_output: int = 2000) -> NotebookDoc:
+# ---------------------------------------------------------------------------
+# Course outline materials (教学大纲, .docx)
+# ---------------------------------------------------------------------------
+
+_DOCX_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+_OUTLINE_SECTIONS: tuple[tuple[str, re.Pattern], ...] = (
+    ("teaching", re.compile(r"^\d+\s*[.、]\s*课程教学内容及要求")),
+    ("practice", re.compile(r"^\d+\s*[.、]\s*课内实践教学内容及要求")),
+    ("hours", re.compile(r"^\d+\s*[.、]\s*学时分配")),
+    ("ideology", re.compile(r"^课程思政教学设计")),
+    ("assessment", re.compile(r"^\d+\s*[.、]\s*考核方式及成绩评定")),
+    ("reform", re.compile(r"^\d+\s*[.、]\s*课程改革标识简要说明")),
+    ("knowledge_graph", re.compile(r"^\d+\s*[.、]\s*课程知识图谱")),
+    ("goals", re.compile(r"^(?:[0-9一二三四五六七八九十]+\s*[.、]\s*)?课程教学目标$")),
+)
+
+_OUTLINE_KV_RE = re.compile(r"^(.{1,20}?)[：:]\s*(.*)$")
+_OUTLINE_SUB_RE = re.compile(r"^\s*(\d+)\s*[.、]\s*\*{1,2}(.+?)\*{1,2}\s*$")
+_OUTLINE_BULLET_RE = re.compile(r"^\s*[-•]\s+(.+)$")
+
+
+def _outline_section_for(text: str) -> str | None:
+    for name, pattern in _OUTLINE_SECTIONS:
+        if pattern.match(text):
+            return name
+    return None
+
+
+def _docx_ptext(p, w: str) -> str:
+    return "".join(t.text or "" for t in p.iter(f"{w}t"))
+
+
+def _docx_cell_text(tc, w: str) -> str:
+    return "\n".join(_docx_ptext(p, w) for p in tc.iter(f"{w}p"))
+
+
+def _outline_cells(rows: list[list[str]]) -> list[list[str]]:
+    return [[re.sub(r"\s+", " ", c).strip() for c in row] for row in rows]
+
+
+def _outline_teaching_rows(rows: list[list[str]]) -> list["OutlineRow"]:
+    """Rows of the 教学内容/实践教学内容 tables (序号|内容|预期|方式|学时|目标)."""
+    out: list[OutlineRow] = []
+    for cells in _outline_cells(rows):
+        if not any(cells) or not cells[0]:
+            continue
+        if cells[0] == "序号" and len(cells) >= 6:
+            continue
+        if len(cells) >= 6:
+            out.append(
+                OutlineRow(
+                    index=cells[0], content=cells[1], expectations=cells[2],
+                    methods=cells[3], hours=cells[4], objectives=cells[5],
+                )
+            )
+        elif len(cells) >= 2:
+            out.append(
+                OutlineRow(index=cells[0], content=" ".join(cells[1:]))
+            )
+    return out
+
+
+def _outline_support_rows(rows: list[list[str]]) -> list[dict]:
+    """Rows of the 教学目标↔毕业要求支撑表 (序号|目标|指标点|指标点内容)."""
+    out: list[dict] = []
+    for cells in _outline_cells(rows):
+        if not any(cells) or cells[0] in ("序号", ""):
+            continue
+        if len(cells) >= 4:
+            out.append(
+                {
+                    "index": cells[0],
+                    "goal": cells[1],
+                    "indicator": cells[2],
+                    "indicator_text": cells[3],
+                }
+            )
+        elif len(cells) >= 2:
+            out.append(
+                {"index": cells[0], "goal": cells[1], "indicator": "", "indicator_text": ""}
+            )
+    return out
+
+
+def _outline_plain_rows(rows: list[list[str]]) -> list[list[str]]:
+    """Generic table: normalized cells, header (序号) and empty rows dropped."""
+    out: list[list[str]] = []
+    for cells in _outline_cells(rows):
+        if not any(cells):
+            continue
+        if cells[0] == "序号":
+            continue
+        out.append(cells)
+    return out
+
+
+def _outline_reform_rows(rows: list[list[str]]) -> list[list[str]]:
+    """Rows of the 课程改革标识 table (header row has no 序号 column)."""
+    out: list[list[str]] = []
+    for cells in _outline_cells(rows):
+        if not any(cells):
+            continue
+        if cells[0] == "学科交叉课程":
+            continue
+        if len(cells) >= 3 and "名称" in cells[1] and "方式" in cells[2]:
+            continue
+        out.append(cells)
+    return out
+
+
+@dataclass
+class OutlineRow:
+    """One chapter (教学内容表) or practice item (课内实践表) row."""
+
+    index: str
+    content: str = ""
+    expectations: str = ""
+    methods: str = ""
+    hours: str = ""
+    objectives: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "index": self.index,
+            "content": self.content,
+            "expectations": self.expectations,
+            "methods": self.methods,
+            "hours": self.hours,
+            "objectives": self.objectives,
+        }
+
+
+@dataclass
+class OutlineDoc:
+    """Structured course outline (教学大纲) for AI-driven course generation."""
+
+    path: str
+    title: str = ""
+    meta: dict = field(default_factory=dict)
+    textbooks: list[str] = field(default_factory=list)
+    goals: list[str] = field(default_factory=list)
+    goal_support: list[dict] = field(default_factory=list)
+    teaching: list[OutlineRow] = field(default_factory=list)
+    practice: list[OutlineRow] = field(default_factory=list)
+    hours_table: list[list[str]] = field(default_factory=list)
+    ideology: list[list[str]] = field(default_factory=list)
+    assessment_text: list[str] = field(default_factory=list)
+    assessment_tables: list[list[list[str]]] = field(default_factory=list)
+    reform: list[list[str]] = field(default_factory=list)
+    kg_structures: list[dict] = field(default_factory=list)  # {name, blocks}
+
+    def __post_init__(self):
+        if not self.title:
+            self.title = Path(self.path).stem
+
+    # -- derived views -------------------------------------------------------
+
+    def _excerpt(self, text: str, limit: int) -> str:
+        text = re.sub(r"\s+", " ", text).strip()
+        return text[:limit] + ("…" if len(text) > limit else "")
+
+    def to_digest(self, max_output: int = 2000) -> str:
+        """Compact outline digest for AI consumption (course generation)."""
+        lines = [f"# {self.title} — 教学大纲摘要", ""]
+        meta_items = []
+        for key in ("课程编号", "学分", "总学时", "课程性质", "课程类型", "适应对象"):
+            if self.meta.get(key):
+                meta_items.append(f"{key} {self.meta[key]}")
+        if meta_items:
+            lines.append("课程信息: " + " | ".join(meta_items))
+        if self.meta.get("先修课程"):
+            lines.append("先修课程: " + self.meta["先修课程"])
+        if self.meta.get("课程改革标识"):
+            lines.append("课程改革标识: " + self._excerpt(self.meta["课程改革标识"], 120))
+        if self.textbooks:
+            lines.append("教材及参考书: " + "; ".join(self.textbooks))
+        lines.append("")
+
+        if self.goals:
+            lines.append(f"## 课程概述与教学目标（{len(self.goals)} 段）")
+            for goal in self.goals:
+                lines.append(f"- {self._excerpt(goal, 90)}")
+            for s in self.goal_support:
+                indicator = s.get("indicator") or ""
+                suffix = f"（支撑毕业要求指标点 {indicator}）" if indicator else ""
+                lines.append(f"- 目标{s.get('index', '')}: {self._excerpt(s.get('goal', ''), 90)}{suffix}")
+            lines.append("")
+
+        if self.teaching:
+            lines.append(f"## 课程教学内容及要求（{len(self.teaching)} 章）")
+            for row in self.teaching:
+                lines.append(
+                    f"- 第{row.index}章 | 学时 {row.hours} | 支撑 {row.objectives or '-'} | {self._excerpt(row.methods, 40)}"
+                )
+                lines.append(f"    内容: {self._excerpt(row.content, 100)}")
+                if row.expectations:
+                    lines.append(f"    预期: {self._excerpt(row.expectations, 100)}")
+            lines.append("")
+
+        if self.practice:
+            lines.append(f"## 课内实践教学内容及要求（{len(self.practice)} 项）")
+            for row in self.practice:
+                lines.append(
+                    f"- 实践{row.index} | 学时 {row.hours} | {self._excerpt(row.methods, 30)} | 支撑 {row.objectives or '-'}"
+                )
+                lines.append(f"    内容: {self._excerpt(row.content, 100)}")
+            lines.append("")
+
+        if self.hours_table:
+            lines.append("## 学时分配")
+            for row in self.hours_table:
+                lines.append("  " + " | ".join(c for c in row if c))
+            lines.append("")
+
+        if self.ideology:
+            lines.append(f"## 课程思政教学设计（{len(self.ideology)} 条）")
+            for row in self.ideology:
+                if row:
+                    goal = row[1] if len(row) > 1 and row[1] else row[0]
+                    chapters = row[2] if len(row) > 2 else "-"
+                    lines.append(f"- {goal}: 章节 {chapters}")
+            lines.append("")
+
+        if self.assessment_text or self.assessment_tables:
+            lines.append("## 考核方式及成绩评定")
+            for t in self.assessment_text:
+                if "考核方式" in t or "成绩评定" in t:
+                    lines.append(t)
+            for tbl in self.assessment_tables:
+                for row in tbl:
+                    lines.append("  " + " | ".join(c for c in row if c))
+            lines.append("")
+
+        if self.reform:
+            lines.append("## 课程改革标识简要说明")
+            for row in self.reform:
+                lines.append("  " + " | ".join(c for c in row if c))
+            lines.append("")
+
+        if self.kg_structures:
+            lines.append(f"## 课程知识图谱（{len(self.kg_structures)} 个结构形式）")
+            for struct in self.kg_structures:
+                blocks = ", ".join(
+                    f"{b['title']}({len(b['items'])})" for b in struct.get("blocks", [])
+                )
+                lines.append(f"- {struct['name']}: {blocks}")
+            lines.append("")
+
+        lines.append(
+            "提示: 使用 --format json 查看完整内容。建课时以「课程教学内容及要求」表为章节骨架、"
+            "「学时分配」表核定各章学时、知识图谱条目为知识点素材、课程思政表为思政融入点。"
+        )
+        return "\n".join(lines)
+
+    def to_sections(self) -> list[Section]:
+        """Synthesize notebook-style sections from the outline's teaching table.
+
+        One :class:`Section` per chapter row (title = the chapter topic, cells
+        = content + expectations) so the grounding chain
+        (``find_related_sections``) can treat an uploaded outline exactly like
+        a notebook — no special-casing downstream.
+        """
+        sections: list[Section] = []
+        for row in self.teaching:
+            title = self._excerpt(row.content, 60) or f"第{row.index}章"
+            body = "\n".join(
+                part for part in (
+                    f"内容：{row.content}",
+                    f"学生学习预期：{row.expectations}" if row.expectations else "",
+                    f"教学方式：{row.methods}" if row.methods else "",
+                    f"支撑课程教学目标：{row.objectives}" if row.objectives else "",
+                ) if part
+            )
+            cell = CellItem(
+                index=int(row.index or 0),
+                cell_type="markdown",
+                source=body,
+                flags={},
+            )
+            sections.append(
+                Section(number=row.index, title=title,
+                         chapter=f"第{row.index}章", cells=[cell])
+            )
+        return sections
+
+    def to_json(self, max_output: int = 2000) -> dict:
+        return {
+            "path": self.path,
+            "title": self.title,
+            "meta": self.meta,
+            "textbooks": self.textbooks,
+            "goals": self.goals,
+            "goal_support": self.goal_support,
+            "teaching": [row.to_dict() for row in self.teaching],
+            "practice": [row.to_dict() for row in self.practice],
+            "hours_table": self.hours_table,
+            "ideology": self.ideology,
+            "assessment_text": self.assessment_text,
+            "assessment_tables": self.assessment_tables,
+            "reform": self.reform,
+            "knowledge_graph": self.kg_structures,
+        }
+
+
+def parse_outline_docx(path: str | Path) -> OutlineDoc:
+    """Parse a course outline (.docx 教学大纲) into an :class:`OutlineDoc`.
+
+    Word stores the document as ``word/document.xml`` inside a zip; this
+    parser walks paragraphs and tables in document order and bucketizes them
+    by the outline's own section headings (``2.课程教学内容及要求``,
+    ``3.课内实践教学内容及要求``, ``4.学时分配``, ``课程思政教学设计``,
+    ``6.考核方式及成绩评定``, ``7.课程改革标识简要说明``, ``8.课程知识图谱``).
+    Metadata key-value lines (``课程名称：…`` etc.) before the first section
+    are collected into ``meta``/``textbooks``.
+    """
+    path = str(path)
+    with zipfile.ZipFile(path) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    w = f"{{{_DOCX_NS}}}"
+    root = ET.fromstring(xml)
+    body = root.find(f"{w}body")
+    if body is None:
+        raise ValueError(f"{path}: not a valid .docx (missing w:body)")
+
+    items: list[tuple[str, object]] = []
+    for el in body:
+        if el.tag == f"{w}p":
+            items.append(("p", _docx_ptext(el, w)))
+        elif el.tag == f"{w}tbl":
+            rows = [
+                [_docx_cell_text(tc, w) for tc in tr.findall(f"{w}tc")]
+                for tr in el.findall(f"{w}tr")
+            ]
+            items.append(("tbl", rows))
+
+    doc = OutlineDoc(path=path)
+    section = "meta"
+    after_textbooks = False
+    for kind, payload in items:
+        if kind == "p":
+            text = str(payload).strip()
+            if not text:
+                continue
+            new_sec = _outline_section_for(text)
+            if new_sec:
+                section = new_sec
+                after_textbooks = False
+                continue
+            if section == "meta":
+                m = _OUTLINE_KV_RE.match(text)
+                key = re.sub(r"\s+", "", m.group(1)) if m else ""
+                if key.endswith("教材及参考书"):  # also covers the 议教材 typo variant
+                    key = "教材及参考书"
+                if key == "教材及参考书":
+                    after_textbooks = True
+                    value = (m.group(2) or "").lstrip("：: ").strip()
+                    if value:
+                        doc.textbooks.append(value)
+                    continue
+                if after_textbooks and not key:
+                    doc.textbooks.append(text)
+                    continue
+                after_textbooks = False
+                if key:
+                    doc.meta[key] = (m.group(2) or "").lstrip("：: ").strip()
+                elif (
+                    not doc.title or doc.title == Path(path).stem
+                ) and not m and len(text) > 1:
+                    doc.title = text
+            elif section == "goals":
+                if "见下表" in text or "支撑关系" in text:
+                    continue
+                doc.goals.append(text)
+            elif section == "knowledge_graph":
+                sub = _OUTLINE_SUB_RE.match(text)
+                bullet = _OUTLINE_BULLET_RE.match(text)
+                if sub:
+                    if doc.kg_structures:
+                        doc.kg_structures[-1].setdefault("blocks", []).append(
+                            {"title": sub.group(2).strip(), "items": []}
+                        )
+                elif bullet:
+                    if doc.kg_structures and doc.kg_structures[-1].get("blocks"):
+                        doc.kg_structures[-1]["blocks"][-1]["items"].append(
+                            bullet.group(1).strip()
+                        )
+                elif len(text) > 1 and not _OUTLINE_KV_RE.match(text):
+                    # signature lines (制定者：/课程负责人：/制定日期：) are kv-like
+                    doc.kg_structures.append({"name": text, "blocks": []})
+            elif section == "assessment":
+                doc.assessment_text.append(text)
+        else:  # table
+            rows = payload
+            if section == "goals":
+                doc.goal_support = _outline_support_rows(rows)
+            elif section == "teaching":
+                doc.teaching = _outline_teaching_rows(rows)
+            elif section == "practice":
+                doc.practice = _outline_teaching_rows(rows)
+            elif section == "hours":
+                doc.hours_table = _outline_plain_rows(rows)
+            elif section == "ideology":
+                doc.ideology = _outline_plain_rows(rows)
+            elif section == "assessment":
+                doc.assessment_tables.append(_outline_plain_rows(rows))
+            elif section == "reform":
+                doc.reform = _outline_reform_rows(rows)
+    return doc
+
+
+def parse_material(path: str | Path, max_output: int = 2000) -> NotebookDoc | OutlineDoc:
     """Dispatch to the right parser by file suffix.
 
     ``.ipynb`` → :func:`parse_notebook`; ``.slides.txt`` (PowerPoint text
     extraction written by ``scripts/convert_classlib_ppts.ps1``) →
-    :func:`parse_slides_txt`. Anything else raises ``ValueError``.
+    :func:`parse_slides_txt`; ``.docx`` (课程教学大纲) →
+    :func:`parse_outline_docx`. Anything else raises ``ValueError``.
     """
     p = str(path)
     if p.endswith(".ipynb"):
         return parse_notebook(p, max_output=max_output)
     if p.endswith(_SLIDES_SUFFIX):
         return parse_slides_txt(p, max_output=max_output)
-    raise ValueError(f"{p}: unsupported material (expected .ipynb or .slides.txt)")
+    if p.lower().endswith(".docx"):
+        return parse_outline_docx(p)
+    raise ValueError(
+        f"{p}: unsupported material (expected .ipynb, .slides.txt or .docx)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -569,10 +992,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Parse teaching material for AI/content-generation use: Jupyter "
-            "notebooks (.ipynb) or PowerPoint-derived slide text (.slides.txt)."
+            "notebooks (.ipynb), PowerPoint-derived slide text (.slides.txt) "
+            "or course outlines (.docx 教学大纲)."
         )
     )
-    parser.add_argument("file", help="path to the .ipynb or .slides.txt file")
+    parser.add_argument(
+        "file", help="path to the .ipynb, .slides.txt or .docx file"
+    )
     parser.add_argument(
         "--format",
         choices=["digest", "json", "sections", "cells"],
@@ -591,8 +1017,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         doc = parse_material(args.file, max_output=args.max_output)
-    except (OSError, ValueError, json.JSONDecodeError) as e:
+    except (OSError, ValueError, json.JSONDecodeError, zipfile.BadZipFile) as e:
         print(f"解析失败: {e}", file=sys.stderr)
+        return 1
+
+    if args.format in ("sections", "cells") and isinstance(doc, OutlineDoc):
+        print("解析失败: 教学大纲(.docx)不支持该输出格式（仅 digest/json）", file=sys.stderr)
         return 1
 
     if args.format == "digest":
@@ -600,6 +1030,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.format == "json":
         print(json.dumps(doc.to_json(args.max_output), ensure_ascii=False, indent=2))
     elif args.format == "sections":
+        assert isinstance(doc, NotebookDoc)
         print(
             json.dumps(
                 [
@@ -618,6 +1049,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
     elif args.format == "cells":
+        assert isinstance(doc, NotebookDoc)
         print(
             json.dumps(
                 doc.to_cell_payloads(include_noise=args.include_noise),

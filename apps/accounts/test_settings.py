@@ -127,6 +127,17 @@ class SettingsPageRoleTests(TestCase):
         self.assertContains(response, 'rate_limit_exercise_submit')
         self.assertContains(response, 'ai_cost_limit_daily')
 
+    def test_admin_sees_all_rate_endpoints(self):
+        """限流卡覆盖全部端点（含单元格 AI 与批量修改——旧版只列 9 个）。"""
+        admin = _make_user('admin', 'admin', is_staff=True)
+        self.client.force_login(admin)
+        response = self.client.get(reverse('accounts:settings'))
+        for key in ('rate_limit_cell_ai_text', 'rate_limit_cell_ai_video',
+                    'rate_limit_exam_describe', 'rate_limit_question_ai_grade',
+                    'rate_limit_exam_questions_bulk_ai_modify',
+                    'rate_limit_exam_ai_grade_all'):
+            self.assertContains(response, key)
+
     def test_instructor_saves_skill_params(self):
         instructor = _make_user('teacher', 'instructor')
         self.client.force_login(instructor)
@@ -269,6 +280,28 @@ class SettingsPageRoleTests(TestCase):
                          {'limit': 100, 'window_seconds': 600})
         self.assertEqual(get_platform_setting('ai_cost_limit_daily'), 12.5)
 
+    def test_admin_clears_rate_override_restores_default(self):
+        """双空输入 = 清除覆盖（旧版会把空输入存成 limit=1）。"""
+        set_platform_setting('rate:cell_ai_text',
+                             {'limit': 5, 'window_seconds': 60})
+        admin = _make_user('admin', 'admin', is_staff=True)
+        self.client.force_login(admin)
+        self.client.post(reverse('accounts:settings'), {
+            'rate_limit_cell_ai_text': '',
+            'rate_window_cell_ai_text': '',
+        })
+        self.assertIsNone(get_platform_setting('rate:cell_ai_text'))
+
+    def test_admin_partial_rate_input_keeps_default_for_blank_field(self):
+        admin = _make_user('admin', 'admin', is_staff=True)
+        self.client.force_login(admin)
+        self.client.post(reverse('accounts:settings'), {
+            'rate_limit_kp_extract': '50',
+            'rate_window_kp_extract': '',
+        })
+        self.assertEqual(get_platform_setting('rate:kp_extract'),
+                         {'limit': 50, 'window_seconds': 3600})
+
     def test_student_saves_heartbeat_preference(self):
         student = _make_user('student')
         self.client.force_login(student)
@@ -279,6 +312,43 @@ class SettingsPageRoleTests(TestCase):
                          {'heartbeat_enabled': 'on'})
         student.refresh_from_db()
         self.assertTrue(student.preferences['heartbeat_enabled'])
+
+
+class RateRegistryDefaultsTests(TestCase):
+    """ENDPOINT_DEFAULTS 是装饰器与设置页共用的单一来源（AI 生成类放宽）。"""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        PlatformSetting.objects.all().delete()
+
+    def test_registry_defaults(self):
+        from apps.core.rate_limit import ENDPOINT_DEFAULTS
+        # AI generation endpoints: generous, own-token usage
+        for key in ('lesson_ai_generate', 'cell_ai_text', 'kp_extract',
+                    'exam_ai_generate', 'exercise_ai_draft'):
+            self.assertEqual(ENDPOINT_DEFAULTS[key], (200, 3600), key)
+        # resource endpoints stay tight
+        self.assertEqual(ENDPOINT_DEFAULTS['exercise_submit'], (10, 60))
+        self.assertEqual(ENDPOINT_DEFAULTS['kernel_execute'], (60, 300))
+
+    def test_decorator_uses_registry_default(self):
+        """不带显式参数的装饰器取注册表默认值（200/小时）。"""
+        from django.core.cache import cache
+        from django.http import JsonResponse
+        from apps.core.rate_limit import rate_limit
+
+        @rate_limit('cell_ai_text')
+        def fake_view(request):
+            return JsonResponse({'ok': True})
+
+        request = type('Req', (), {'user': type('U', (), {
+            'is_authenticated': True, 'id': 4242})()})()
+        cache.set('rate:cell_ai_text:4242', 200, 3600)
+        blocked = fake_view(request)
+        self.assertEqual(blocked.status_code, 429)
+        body = json.loads(blocked.content)
+        self.assertIn('每 60 分钟最多 200 次', body['error'])
 
 
 class SettingsLayeringTests(TestCase):

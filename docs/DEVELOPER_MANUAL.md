@@ -60,7 +60,7 @@ video_generator  Manim 视频校验与渲染
 | 异步 | Celery + Redis（开发默认 eager 内联，无需 broker） |
 | 视频 | Manim Community（CLI 子进程渲染）+ FFmpeg |
 | PDF | reportlab（STSong-Light CID 中文字体，无需字体文件） |
-| 测试 | pytest + pytest-cov（788 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
+| 测试 | pytest + pytest-cov（827 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
 
 ## 3. 目录结构
 
@@ -320,7 +320,8 @@ BaseAgent（薄适配层，API 不变 + role 参数）
 「文本模型密钥 或 `doubao_pic` 任一」（`_cell_image_ai_guard`），后端/模型由设置页
 `ai_models` 或 image_generation 旋钮 `backend`/`model`/`size`/`watermark` 控制。
 注意：生图是**同步请求**（Seedream 5-30s + 下载，timeout 120s），反向代理的网关超时
-需大于该值；`rate_limit('cell_ai_image')` 20/h 不变（Seedream 按次计费）。
+需大于该值；`rate_limit('cell_ai_image')` 默认 200/h（2026-12-03 起 AI 生成类统一放宽，
+自备 token 场景下成本由每日上限兜底；管理员可在参数设置页按端点覆盖）。
 
 **文生视频双后端**（2026-09-23）：`VideoSkill.run` 依后端分流，默认 `doubao_seedance`
 ——`apps/ai_agents/video_backends.py`（同样纯 stdlib urllib）直连 Ark 的**任务式**接口：
@@ -346,18 +347,44 @@ BaseAgent（薄适配层，API 不变 + role 参数）
 `seedance_duration`/`watermark`/`seedance_timeout` 控制。学生页沿用 HTML5 `<video>` 播放器
 （`source_type` 非 youtube/vimeo 即走直链分支），无需改动。
 
+### 6.2.1 接口限流（rate_limit 注册表）
+
+`apps/core/rate_limit.py::rate_limit` 装饰器做按用户滑动窗口限流（缓存计数）。**默认值单一来源**
+`ENDPOINT_DEFAULTS`（2026-12-03 收口，此前装饰器与设置页各持一份且设置页只覆盖 9/17 个端点）：
+
+- **平台资源类**（保持严格）：`exercise_submit` 10 次/分钟、`kernel_execute` 60 次/5 分钟；
+- **AI 生成类**（统一放宽为 200 次/小时）：`lesson_ai_generate`、`chapter_ai_plan`、
+  `exam_ai_generate`、`kp_extract`、`cell_ai_text/code/image/video`、`exercise_ai_draft/modify`、
+  `question_ai_modify/grade`、`exam_ai_grade_all`、`exam_questions_bulk_ai_modify`、
+  `exam_describe`——教师自备 token 按次付费，平台不再人为卡 20 次/小时；真实成本由
+  `AI_COST_LIMIT_DAILY`（BaseAgent 层）兜底。
+- 优先级：**设置页 DB 覆盖（`PlatformSetting` 键 `rate:<prefix>`，值
+  `{"limit", "window_seconds"}`）> 装饰器显式参数 > 注册表默认 > 兜底 20/h**。设置页
+  「全局参数 → 请求限流」列出**全部** 17 个端点（次数 + 窗口秒），双空输入 = 删除覆盖回退默认
+  （旧版把空输入存成 limit=1，2026-12-03 修复），修改立即生效（缓存键
+  `rate:<prefix>:<user_id>`，窗口 TTL）。
+- 计数按端点独立：逐单元格生成（cell_ai_*）与整单元生成（lesson_ai_generate）互不占用。
+
 ### 6.3 Notebook 素材解析
 
 `apps/core/notebook_parser.py`（纯标准库，无 Django 依赖）是 ClassLib 素材解析的唯一实现，按后缀分发（`parse_material`）：
 
 - **`.ipynb`** → `parse_notebook`（原有路径，行为不变）；
 - **`.ppt.slides.txt`** → `parse_slides_txt`（2026-12-01 起）：PPT 课件的文本伴侣文件，由 `scripts/convert_classlib_ppts.ps1`（Windows + PowerPoint COM，一次性转换，幂等）生成——每页幻灯片成一个 Section（number=页码），备注追加进单元格，空页/符号页打噪音标。**`ClassLib/<分类>/<课件>.ppt` + 同名 `.ppt.slides.txt`** 即成对生效：聊天工具可列出/读取/接地，建课表单素材下拉可选（展示名为 `<分类>/<课件>.ppt`，例如 `钢结构/01.ppt`），`find_related_sections` 支持指定 PPT 为课程素材来源；无伴侣文件的 PPT 不可见（不会误选）。
-- **目录约定（2026-09-17 起）**：`ClassLib/<分类>/<素材>`——同一课程系列归入一个分类子目录（Python 七课在 `Python基础程序设计/`，土木课件在 `混凝土基本原理/`、`混凝土结构/`、`钢结构/`）；新增素材按类别新建子目录。所有扫描器（`notebook_tools._iter_classlib_notebooks`、`ai_service.get_available_resources`）递归遍历，工具展示名携带分类前缀（如 `Python基础程序设计/第一课_基本数据结构.ipynb`）；裸文件名仍可唯一匹配解析，`../` 穿越依旧被白名单拦截。
+- **`.docx`** → `parse_outline_docx`（2026-12-03 起）：课程教学大纲（如 `ClassLib/工程软件及应用/A252018_2024工程软件及应用大纲2020版本_拔尖班.docx`）——纯标准库 zipfile+ElementTree 解析 `word/document.xml`，按大纲自身标题行分节（`2.课程教学内容及要求` / `3.课内实践教学内容及要求` / `4.学时分配` / `课程思政教学设计` / `6.考核方式及成绩评定` / `7.课程改革标识简要说明` / `8.课程知识图谱`），产出 `OutlineDoc`：meta（课程名称/编号/学分/学时/先修/教材，兼容原文件「议教材」缺字）、goals+毕业要求支撑表、teaching（每行一章：内容/预期/方式/学时/目标）、practice、hours_table、ideology、assessment、reform、知识图谱（结构形式→设计软件/设计原则/设计特点条目，落款行自动排除）。**大纲是建课总纲**：章节骨架/学时/目标取自大纲，单元内容再接地 notebook/PPT（大纲定骨架、素材定血肉）。
+- **目录约定（2026-09-17 起）**：`ClassLib/<分类>/<素材>`——同一课程系列归入一个分类子目录（Python 七课在 `Python基础程序设计/`，土木课件在 `混凝土基本原理/`、`混凝土结构/`、`钢结构/`，土木大纲在 `工程软件及应用/`）；新增素材按类别新建子目录。所有扫描器（`notebook_tools._iter_classlib_notebooks`、`ai_service.get_available_resources`）递归遍历，工具展示名携带分类前缀（如 `Python基础程序设计/第一课_基本数据结构.ipynb`）；裸文件名仍可唯一匹配解析，`../` 穿越依旧被白名单拦截。
 - 结构识别：`第X章`（支持中文数字）→ 章节；`X.Y 标题` → 课程单元边界；`X.Y.Z` → 小节；
 - 噪音打标：LaTeX 符号表、粘贴的插件 README、`!pip` 单元格、目录链接、空单元格、`###` 残留——`--format cells` 默认剔除；
-- CLI 四格式：`digest`（AI 友好结构摘要）/ `json` / `sections` / `cells`（可直接入 Cell 表）。CLI 接受 `.ipynb` 与 `.ppt.slides.txt` 两种输入。
+- CLI 四格式：`digest`（AI 友好结构摘要）/ `json` / `sections` / `cells`（可直接入 Cell 表）。CLI 接受 `.ipynb`、`.ppt.slides.txt` 与 `.docx` 三种输入（大纲仅支持 `digest`/`json`）。
 
-消费方：`import_notebook` / `load_notebook_data` 命令、聊天工具 `get_notebook_section`、Claude Code skill `.claude/skills/notebook-reader/`（供 AI 编程助手理解素材）。修改解析器即同步影响三方。
+消费方：`import_notebook` / `load_notebook_data` 命令、聊天工具 `get_notebook_section`、Claude Code skill `.claude/skills/notebook-reader/`（notebook/PPT 素材）与 `.claude/skills/outline-reader/`（教学大纲→建课总纲，供 AI 编程助手按大纲生成课程）。修改解析器即同步影响各方。
+
+**新建课程文件上传（2026-12-03 起）**：建课表单支持上传素材并按类型自动建课（应用内版本的三个 skill 流程），实现在 `apps/learning/material_import.py`：
+
+- 类型分发（`detect_kind`）：`.docx` 大纲 → **outline 流程**（教学内容表每行 → 一个 Chapter 骨架，标题取「内容：」后首句，全文入 description；无 Lesson，内容由「AI 生成本章」补齐）；`.ipynb` 讲义 → **notebook 流程**（第X章 → Chapter、X.Y 节 → Lesson、单元格直接入库，噪音剔除，全部草稿状态）；`.ppt/.pptx` 课件 → **slides 流程**（`convert_classlib_ppts.ps1 -InputFile` 单文件转换 PowerPoint COM，或直接上传 `.ppt.slides.txt` 文本伴侣；按 第X章 / X.Y 标题分组建单元，标题页内容入「导论」/新单元首格）。
+- 落盘与记录：`media/uploads/materials/<时间戳>_<安全文件名>`（20MB 上限、`get_valid_filename` 防穿越）；`Course.uploaded_material`（learning 0007）记 media 相对路径；标题/简介为空时从素材回填（大纲取「课程名称」与目标首段）。
+- 接地链贯通：`course_source(course)` 优先级 ClassLib 钉选 → `upload:<path>` → 全库自动匹配；`find_related_sections` 接受 upload 来源（路径越界拒绝），大纲经 `OutlineDoc.to_sections()` 把教学行合成为伪节参与同一套匹配打分——AI 生成大纲/单元/知识点时零特判接地于上传素材。
+- 素材建课优先于 AI 大纲设计（上传文件则跳过 ai_design）；解析失败不建课并给出原因。
 
 ### 6.3.1 知识点库（KnowledgePoint 管道）
 
@@ -592,7 +619,7 @@ docker compose exec web python manage.py createsuperuser
 
 | 项 | 状态 | 说明 |
 |----|------|------|
-| v3 路线图（T33-T51） | ✅ 全部收口 | 2026-12-01 五个冲刺完成（见 OPTIMIZATION_PLAN 执行记录）；快速测试 363 → 788 |
+| v3 路线图（T33-T51） | ✅ 全部收口 | 2026-12-01 五个冲刺完成（见 OPTIMIZATION_PLAN 执行记录）；快速测试 363 → 827 |
 | 申报书对齐（T52-T74） | ✅ 全部收口 | 对照《AI 赋能土木工程软件改革》申报书：助手接入平台课程库（T52）、考试编辑/章节范围/题型分值（T58-T61）、按角色个人密钥（T62）、发布修复（T63）、逐小节提炼（T64）、推荐引擎/学情报告/班级看板（T65-T67）、数据导出（T68-T69）、工程案例库一期+AI 演示动画（T70/T74）、路径图与练习推荐（T71-T72）、知识点行为统计（T73）；计划文档 `docs/对照申报书改进计划.md` |
 | 学习路径新归类方法 | 待排期 | 路径图布局注册表已预留（`path_layout.METHODS`），分类树/随机森林等机器学习归类方法按需注册新布局函数 |
 | 视频 CDN/对象存储 | 未实现 | 渲染产物与缩略图本地存储；生产 CDN 归档待做 |

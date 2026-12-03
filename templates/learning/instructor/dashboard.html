@@ -128,12 +128,13 @@
                     <h5 class="mb-0"><i class="bi bi-plus-circle"></i> 新建课程</h5>
                 </div>
                 <div class="card-body">
-                    <form method="post" action="{% url 'learning:instructor-course-create' %}">
+                    <form method="post" action="{% url 'learning:instructor-course-create' %}"
+                          enctype="multipart/form-data">
                         {% csrf_token %}
                         <div class="mb-3">
                             <label class="form-label">课程标题 *</label>
                             <input type="text" class="form-control" name="title" required
-                                   placeholder="如：Python 基础">
+                                   placeholder="如：Python 基础（上传大纲时可留空自动取课程名）">
                         </div>
                         <div class="mb-3">
                             <label class="form-label">课程简介</label>
@@ -147,6 +148,24 @@
                                 <option value="intermediate">中级</option>
                                 <option value="advanced">高级</option>
                             </select>
+                        </div>
+
+                        <div class="card bg-light bg-opacity-50 border-success-subtle mb-3">
+                            <div class="card-body py-2">
+                                <label class="form-label small mb-1 fw-semibold">
+                                    <i class="bi bi-upload text-success"></i> 上传建课素材（可选）
+                                </label>
+                                <input type="file" class="form-control form-control-sm"
+                                       name="material_file" id="materialFileInput"
+                                       accept=".docx,.ipynb,.ppt,.pptx,.txt">
+                                <div class="form-text">
+                                    系统按文件类型自动建课：<strong>.docx 教学大纲</strong>
+                                    → 按大纲建章节骨架（内容用「AI 生成本章」补齐）；
+                                    <strong>.ipynb 讲义</strong> → 章节+单元+单元格直接入库；
+                                    <strong>.ppt/.pptx 课件</strong> → 按章节/小节分组建单元
+                                    （需本机 PowerPoint 转换）。上传素材后跳过 AI 大纲设计。
+                                </div>
+                            </div>
                         </div>
 
                         <div class="card bg-light bg-opacity-50 border-primary-subtle mb-3">

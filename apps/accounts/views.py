@@ -348,17 +348,9 @@ _PERSONAL_PREF_KEYS = (
 )
 
 # 管理员可编辑的全局限流条目（key → (label, 代码默认值)）
-_GLOBAL_RATE_DEFAULTS = {
-    'exercise_submit': (10, 60),
-    'kernel_execute': (60, 300),
-    'exercise_ai_draft': (20, 3600),
-    'exercise_ai_modify': (20, 3600),
-    'question_ai_modify': (20, 3600),
-    'lesson_ai_generate': (20, 3600),
-    'chapter_ai_plan': (20, 3600),
-    'exam_ai_generate': (20, 3600),
-    'kp_extract': (20, 3600),
-}
+#: 限流默认值单一来源：apps/core/rate_limit.py::ENDPOINT_DEFAULTS（与各端点
+#: 装饰器共享同一张表，设置页清空即回退到这些值）。
+from apps.core.rate_limit import ENDPOINT_DEFAULTS as _GLOBAL_RATE_DEFAULTS
 
 _SKILL_NAMES = ('exam_generation', 'exercise_generation',
                 'course_design', 'knowledge_extraction',
@@ -523,12 +515,17 @@ def settings_view(request):
 
         # ---- global knobs (admin only) ----
         if is_admin:
-            for key in _GLOBAL_RATE_DEFAULTS:
-                limit_raw = request.POST.get(f'rate_limit_{key}')
-                window_raw = request.POST.get(f'rate_window_{key}')
+            from apps.core.settings_db import delete_platform_setting
+            for key, (d_limit, d_window) in _GLOBAL_RATE_DEFAULTS.items():
+                limit_raw = (request.POST.get(f'rate_limit_{key}') or '').strip()
+                window_raw = (request.POST.get(f'rate_window_{key}') or '').strip()
+                if not limit_raw and not window_raw:
+                    # 双空 = 清除覆盖，回退到代码默认值（与页面提示一致）
+                    delete_platform_setting(f'rate:{key}')
+                    continue
                 try:
-                    limit = max(1, int(limit_raw or 0))
-                    window = max(30, int(window_raw or 0))
+                    limit = max(1, int(limit_raw or d_limit))
+                    window = max(30, int(window_raw or d_window))
                 except (TypeError, ValueError):
                     continue
                 set_platform_setting(

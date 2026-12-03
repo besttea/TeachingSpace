@@ -116,6 +116,37 @@ class TextSkill(Skill):
             return {'content': '', 'error': str(e)[:200]}
         return {'content': (result or '').strip()}
 
+    def revise(self, instruction, existing='', context='') -> dict:
+        """指令式处理：结合小节上下文（前后单元格 + 素材）修改/扩展当前内容。
+
+        返回**完整**的更新后单元格内容（前端整体替换），不是补丁。
+        """
+        params = self.params
+        prompt = (
+            f'You are editing ONE text cell of a Python teaching notebook. '
+            f'Apply the instructor\'s instruction to the current cell content '
+            f'(revise, extend or transform it). Stay strictly on the section '
+            f'topic and consistent with the neighbouring cells — do NOT '
+            f'repeat material they already cover.\n\n'
+            f'{context}\n\n'
+            f'当前单元格内容（据此修改）:\n{existing}\n\n'
+            f'教师指令:\n{instruction}\n\n'
+            f'Return the COMPLETE updated cell content (the whole cell, not a '
+            f'diff). Markdown ONLY — no fences around the whole answer; '
+            f'2-4 paragraphs scale, headings ##, one bullet list, inline code '
+            f'where useful; LaTeX $...$ allowed. Chinese.')
+        try:
+            result = HarnessCore.call(
+                prompt, role='worker',
+                system_prompt='You are a Python instructor editing notebook '
+                              'text cells. Markdown only.',
+                temperature=params['temperature'],
+                max_tokens=params['max_tokens'])
+        except Exception as e:
+            logger.warning('text revision failed: %s', e)
+            return {'content': '', 'error': str(e)[:200]}
+        return {'content': (result or '').strip()}
+
 
 class CodeSkill(Skill):
     """Generate a runnable Python snippet for one topic."""
@@ -142,6 +173,34 @@ class CodeSkill(Skill):
                 max_tokens=params['max_tokens'])
         except Exception as e:
             logger.warning('code generation failed: %s', e)
+            return {'content': '', 'error': str(e)[:200]}
+        return {'content': (result or '').strip()}
+
+    def revise(self, instruction, existing='', context='') -> dict:
+        """指令式处理：结合小节上下文修改/扩展当前代码。返回完整新代码。"""
+        params = self.params
+        prompt = (
+            f'You are editing ONE code cell of a Python teaching notebook. '
+            f'Apply the instructor\'s instruction to the current code (revise, '
+            f'extend, simplify or transform it). Stay consistent with the '
+            f'section topic and the neighbouring cells — do NOT duplicate '
+            f'what they already show.\n\n'
+            f'{context}\n\n'
+            f'当前代码（据此修改）:\n{existing}\n\n'
+            f'教师指令:\n{instruction}\n\n'
+            f'Return the COMPLETE updated code (the whole cell, not a diff). '
+            f'Python code ONLY — no markdown fences; 5-15 lines, '
+            f'self-contained, short comment header, a print that shows the '
+            f'result.')
+        try:
+            result = HarnessCore.call(
+                prompt, role='worker',
+                system_prompt='You write short, correct, runnable Python '
+                              'notebook cells. Code only.',
+                temperature=params['temperature'],
+                max_tokens=params['max_tokens'])
+        except Exception as e:
+            logger.warning('code revision failed: %s', e)
             return {'content': '', 'error': str(e)[:200]}
         return {'content': (result or '').strip()}
 

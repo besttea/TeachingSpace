@@ -73,12 +73,12 @@ def design_course_outline_task(self, course_id: int, chapter_count: int = 3,
     cache.set(_design_status_key(course_id), {'status': 'running'}, _STATUS_TTL)
     try:
         from apps.ai_agents.skills import CourseSkill
-        from apps.chat.notebook_tools import find_related_sections
+        from apps.chat.notebook_tools import course_source, find_related_sections
 
         # Grounding is pinned to the course's chosen notebook when it has one
         # (deterministic source), else auto-matched across ClassLib.
         source_material = find_related_sections(
-            course.title, source_notebook=course.classlib_source or None)
+            course.title, source_notebook=course_source(course) or None)
         outline = CourseSkill().run(
             topic=course.title,
             difficulty=course.difficulty_level,
@@ -168,12 +168,12 @@ def generate_lesson_cells_task(self, lesson_id: int):
     cache.set(_status_key(lesson_id), {'status': 'running'}, _STATUS_TTL)
     try:
         from apps.ai_agents.learning_agent import LearningAgent
-        from apps.chat.notebook_tools import find_related_sections
+        from apps.chat.notebook_tools import course_source, find_related_sections
 
         query = f'{lesson.chapter.course.title} {lesson.title}'
         source_material = find_related_sections(
             query,
-            source_notebook=lesson.chapter.course.classlib_source or None)
+            source_notebook=course_source(lesson.chapter.course) or None)
         generated = LearningAgent().generate_lesson_content(
             topic=lesson.title,
             difficulty=lesson.chapter.course.difficulty_level,
@@ -258,7 +258,7 @@ def extract_knowledge_points_task(self, course_id: int):
         from apps.ai_agents.skills import KnowledgeSkill
         from apps.ai_agents.skill_config import skill_params
         from apps.ai_agents.skills.text_similarity import is_near_duplicate
-        from apps.chat.notebook_tools import find_related_sections
+        from apps.chat.notebook_tools import course_source, find_related_sections
 
         params = skill_params('knowledge_extraction')
         skill = KnowledgeSkill()
@@ -297,7 +297,7 @@ def extract_knowledge_points_task(self, course_id: int):
                     # thin or empty section content — ground in ClassLib first
                     source_material = find_related_sections(
                         f'{course.title} {chapter.title} {section_title}',
-                        source_notebook=course.classlib_source or None)
+                        source_notebook=course_source(course) or None)
 
                 try:
                     points = skill.extract(

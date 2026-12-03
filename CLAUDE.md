@@ -20,7 +20,7 @@ The platform adopts a **Jupyter-like cell-based interface** for maximum flexibil
 - **Code Cells**: Interactive Python code editor with execution and output display
 - **Image Cells**: Upload or embed images with captions and annotations
 - **Video Cells**: Embedded videos (YouTube, Vimeo) or AI-generated Manim animations
-- **Cell Operations**: Add, delete, reorder, duplicate, and merge cells
+- **Cell Operations**: Add, delete, reorder, split (光标处拆分), merge (相邻多选合并，文本/代码/混合), type conversion, version restore
 - **Collaborative Editing**: Real-time updates for instructor-student interaction
 - **Version Control**: Track changes and restore previous versions
 
@@ -195,6 +195,10 @@ python apps/core/notebook_parser.py "ClassLib/Python基础程序设计/第一课
 powershell -File scripts/convert_classlib_ppts.ps1
 python apps/core/notebook_parser.py "ClassLib/钢结构/01.ppt.slides.txt" --format digest
 
+# 课程教学大纲（.docx）解析为建课总纲（见 .claude/skills/outline-reader）
+python apps/core/notebook_parser.py "ClassLib/工程软件及应用/A252018_2024工程软件及应用大纲2020版本_拔尖班.docx"
+python apps/core/notebook_parser.py "ClassLib/工程软件及应用/A252018_2024工程软件及应用大纲2020版本_拔尖班.docx" --format json
+
 # Export notebook to various formats
 python manage.py export_notebook --lesson-id 1 --format json --settings=config.settings.development
 python manage.py export_notebook --lesson-id 1 --format pdf --settings=config.settings.development
@@ -262,12 +266,13 @@ python manage.py optimize_cell_images --settings=config.settings.development
 
 ### Notebook Material Parsing (ClassLib → content)
 
-- **Shared parser**: `apps/core/notebook_parser.py` (pure stdlib, no Django dependency) is the single source of truth for parsing ClassLib materials (category directories, scanned recursively). Both management commands and the Claude Code skill `.claude/skills/notebook-reader/` use it.
-- **Two material kinds**: `.ipynb` notebooks (original path) and PowerPoint-derived `.ppt.slides.txt` companions (`parse_slides_txt`; produced once by `scripts/convert_classlib_ppts.ps1` via PowerPoint COM, idempotent, UTF-8 BOM script). A `<课件>.ppt` next to its `<课件>.ppt.slides.txt` is a first-class material: chat tools can list/read/ground it, the course-create form's 素材来源 dropdown lists it, and `find_related_sections` accepts it as a pinned source; a PPT without a companion stays invisible.
+- **Shared parser**: `apps/core/notebook_parser.py` (pure stdlib, no Django dependency) is the single source of truth for parsing ClassLib materials (category directories, scanned recursively). Management commands and the Claude Code skills `.claude/skills/notebook-reader/` (notebooks/slides) and `.claude/skills/outline-reader/` (教学大纲) use it.
+- **Three material kinds**: `.ipynb` notebooks (original path); PowerPoint-derived `.ppt.slides.txt` companions (`parse_slides_txt`; produced once by `scripts/convert_classlib_ppts.ps1` via PowerPoint COM, idempotent, UTF-8 BOM script); and `.docx` course outlines (`parse_outline_docx`, stdlib zipfile+ElementTree — course metadata, goals↔毕业要求 support table, 教学内容/课内实践 tables, 学时分配, 课程思政, assessment rules, embedded 知识图谱). A `<课件>.ppt` next to its `<课件>.ppt.slides.txt` is a first-class material: chat tools can list/read/ground it, the course-create form's 素材来源 dropdown lists it, and `find_related_sections` accepts it as a pinned source; a PPT without a companion stays invisible. A teaching outline is the **建课总纲**: chapter skeleton + hours + goals come from the outline, lesson content then grounds in notebooks/PPT (大纲定骨架，素材定血肉).
 - Grounding matching: section-title overlap first (5/3/2 points), then a conservative body fallback (exact query in body +2, all tokens in body +1) so slide decks whose first line is a chapter banner still ground correctly.
 - Conventions it understands: `第X章` chapter headings (Chinese numerals OK), `X.Y 标题` lesson sections, `X.Y.Z` subsections; noise cells (LaTeX symbol tables, pasted README pages, `!pip` cells, TOC links, empty cells) are flagged and excluded from AI-generated content.
 - Management commands `import_notebook` (splits into lessons at X.Y headings) and `load_notebook_data` (single lesson) share it; both are idempotent (re-run clears and rebuilds cells) and never create users with hardcoded passwords.
 - **In-app AI tool use**: the chat assistant (`apps/chat/ai_service.py`) calls the parser through Anthropic tool-use tools defined in `apps/chat/notebook_tools.py` (`list_notebooks` / `get_notebook_digest` / `get_notebook_section` — ClassLib materials; `get_course_digest` / `get_course_section` — published platform courses, T52). Tools are safe server-side functions (filename whitelist, size caps, noise filtering; course tools expose published courses only — drafts never leak to students); the model only picks tool + arguments. AI agents reuse this layer when wired up.
+- **新建课程文件上传（素材建课）**: the course-create form accepts an uploaded material and builds the course by file type — the app-side mirror of the skills: `.docx` 大纲 → chapter skeleton from the teaching table (content filled later via 「AI 生成本章」); `.ipynb` 讲义 → chapters + lessons + cells imported (noise dropped, draft status); `.ppt`/`.pptx` 课件 → grouped into lessons by 第X章 / X.Y headings (converted via `convert_classlib_ppts.ps1 -InputFile`, Windows + PowerPoint) or a direct `.ppt.slides.txt` upload. Implementation: `apps/learning/material_import.py`; uploads land in `media/uploads/materials/` and are recorded in `Course.uploaded_material` (learning 0007). Grounding follows: `course_source(course)` picks ClassLib pin → upload (`upload:<path>`) → auto-match; `find_related_sections` reads uploaded outlines via `OutlineDoc.to_sections()` (teaching rows become pseudo-sections), so AI generation grounds on the upload with zero special-casing.
 
 ### Video Generation Architecture
 - **Manim Integration**:
@@ -546,7 +551,7 @@ Create a `.env` file based on `.env.example`:
   - ✅ Custom API base URL support
   - ✅ **学生侧闭环（v3）**: 知识点掌握度 + 薄弱一键练（training/mastery.py）+ 错题本（training/wrong_book.py：练习最新未通过 + 考试错题自动收集、课程→知识点分组、「已掌握」归档存 User.preferences、去练习/看解析/复习单元（T46））+ 考试结果按知识点分析（examination/kp_analysis.py：已判分作答按知识点聚合、最弱优先，学生结果页 + 教师评阅台同源视图）+ **申报书 P0 三件套（T65-T67）**：自适应推荐引擎（training/recommender.py：前置满足+未掌握+有资源，重做/练习/学习三动作，仪表盘建议卡）、学生学情报告（training/learning_report.py，/training/learning-report/）、教师班级学情看板（training/classroom.py，课程管理页热力矩阵+预警名单）
   - ✅ **教师工具链（v3 全部收口）**: 站内通知（T40）+ 工作台全局搜索（T41）+ 考试管理筛选分组（T48）+ 练习列表课程分组（T51）+ 新教师引导横幅（T42）+ 考试表单 AI 补全/课程联动/即时校验（T43）+ 题目批量删除与批量 AI 修改、练习批量删除（T44）+ 题目质量评估（T36）+ 难度自动校准（T37，样本≥20 人工确认采纳）
-  - ✅ 788 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, view/command coverage for examination/training/learning, notifications, wrong-book, bulk ops, calibration, KP behavior stats, engineering cases, recommendation engine) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
+  - ✅ 827 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, outline parser, material-upload course building, cell split/merge, rate-limit registry, view/command coverage for examination/training/learning, notifications, wrong-book, bulk ops, calibration, KP behavior stats, engineering cases, recommendation engine) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
 
 **In Progress/Pending:**
 - ⏳ **Video Generation System（剩余工程项）**:

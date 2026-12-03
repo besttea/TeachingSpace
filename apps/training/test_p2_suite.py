@@ -96,7 +96,7 @@ class A2LayoutTests(TestCase):
         self.assertContains(response, '<svg')
         self.assertContains(response, '第1章 基础')  # 章节节点
         self.assertContains(response, '基础')       # 知识点节点
-        self.assertContains(response, '左 → 右为先修关系')
+        self.assertContains(response, '箭头为先修 → 后继')
 
 
 class C1RecommendationTests(TestCase):

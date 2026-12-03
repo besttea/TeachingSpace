@@ -11,6 +11,7 @@ from django.db.models import F, Q, Count, Prefetch
 from django.conf import settings
 import json
 import logging
+from pathlib import Path
 
 from .models import (
     Cell, CellVersion, Chapter, Course, EngineeringCase, Enrollment,
@@ -461,11 +462,48 @@ def instructor_course_create(request):
         title = (request.POST.get('title') or '').strip()
         description = (request.POST.get('description') or '').strip()
         difficulty = request.POST.get('difficulty', 'beginner')
+        if difficulty not in dict(Course.DIFFICULTY_CHOICES):
+            difficulty = 'beginner'
+
+        # ---- material upload flow (大纲 .docx / 讲义 .ipynb / 课件 .ppt) ----
+        # 按上传文件类型自动选择建课流程（outline-reader / notebook-reader /
+        # slides 解析），素材建课优先于 AI 大纲设计。
+        material_file = request.FILES.get('material_file')
+        material_kind = None
+        material_doc = None
+        uploaded_path = ''
+        if material_file:
+            from .material_import import detect_kind, parse_uploaded, save_upload
+
+            material_kind = detect_kind(material_file.name)
+            if material_kind is None:
+                messages.error(
+                    request, '不支持的素材类型：请上传 .docx 教学大纲、'
+                             '.ipynb 讲义或 .ppt/.pptx 课件')
+                return redirect('learning:instructor-dashboard')
+            try:
+                uploaded_path = save_upload(material_file)
+                material_doc = parse_uploaded(uploaded_path, material_kind)
+            except Exception as e:
+                logger.warning('course create: material parse failed: %s', e)
+                messages.error(request, f'素材解析失败：{e}')
+                return redirect('learning:instructor-dashboard')
+
+        # Title/description fall back to the material itself when blank.
+        if not title and material_doc is not None:
+            if material_kind == 'outline':
+                title = (material_doc.meta.get('课程名称') or '').strip('「」"\' ')
+            else:
+                title = (material_doc.title or '').strip('「」"\' ')
+            title = title or Path(getattr(material_file, 'name', '')).stem
         if not title:
             messages.error(request, '课程标题不能为空')
             return redirect('learning:instructor-dashboard')
-        if difficulty not in dict(Course.DIFFICULTY_CHOICES):
-            difficulty = 'beginner'
+        if not description and material_doc is not None:
+            if material_kind == 'outline':
+                description = (material_doc.goals or ['（暂无描述）'])[0][:300]
+            else:
+                description = '由上传素材自动导入（草稿，待教师审核）'
 
         # Pinned ClassLib material source (optional): must be a real notebook,
         # otherwise the course falls back to auto-match.
@@ -485,7 +523,30 @@ def instructor_course_create(request):
             instructor=request.user,
             is_published=False,  # publish explicitly when ready
             classlib_source=classlib_source,
+            uploaded_material=uploaded_path,
         )
+
+        # ---- build structure from the uploaded material ----
+        if material_file:
+            from .material_import import KIND_LABELS, build_course_from_material
+
+            try:
+                summary = build_course_from_material(
+                    course, material_doc, material_kind, request.user)
+            except Exception as e:
+                logger.warning('course create: material build failed: %s', e)
+                messages.error(
+                    request, f'素材解析成功但建课失败：{e}（课程已创建为空草稿）')
+                return redirect('learning:instructor-course-manage',
+                                slug=course.slug)
+            bump_content_version()
+            messages.success(
+                request,
+                f'课程《{course.title}》已按{KIND_LABELS[material_kind]}创建：'
+                f'{summary["chapters"]} 章 / {summary["lessons"]} 单元 / '
+                f'{summary["cells"]} 单元格（草稿状态，学生不可见）')
+            return redirect('learning:instructor-course-manage',
+                            slug=course.slug)
 
         # ---- AI-assisted design flow (async task + outline-page polling) ----
         if request.POST.get('ai_design') == 'on':
@@ -613,7 +674,7 @@ class CourseOutlineView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('lesson_ai_generate', limit=20, window_seconds=3600)
+@rate_limit('lesson_ai_generate')
 def instructor_lesson_generate(request, pk):
     """AI-generate the cell content of one lesson, grounded in ClassLib
     material when a match exists. Instructor-only."""
@@ -663,7 +724,7 @@ def lesson_generate_status(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('chapter_ai_plan', limit=20, window_seconds=3600)
+@rate_limit('chapter_ai_plan')
 def instructor_chapter_ai_plan(request, pk):
     """AI plans the lessons of one chapter (titles + descriptions), grounded
     in ClassLib material when available. Creates empty draft lessons."""
@@ -677,12 +738,12 @@ def instructor_chapter_ai_plan(request, pk):
             return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
 
         from apps.ai_agents.course_design_agent import CourseDesignAgent
-        from apps.chat.notebook_tools import find_related_sections
+        from apps.chat.notebook_tools import course_source, find_related_sections
 
         course = chapter.course
         source_material = find_related_sections(
             f'{course.title} {chapter.title}',
-            source_notebook=course.classlib_source or None)
+            source_notebook=course_source(course) or None)
         planned = CourseDesignAgent().design_chapter_lessons(
             chapter_title=chapter.title,
             course_topic=course.title,
@@ -1119,6 +1180,174 @@ def delete_cell(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
+def merge_cells(request):
+    """Merge adjacent cells into one (拆分合并功能).
+
+    Policy: text+text → markdown 拼接；code+code → 源码拼接（输出重置，重新
+    运行即可）；mixed（text+code）→ 合并为文本单元格，代码段包入
+    ```python 围栏；image/video 不支持合并。首个单元格保留（其余删除，
+    全部操作先存档版本快照），顺序重新编号。
+    """
+    try:
+        data = json.loads(request.body)
+        cell_ids = data.get('cell_ids') or []
+        if not isinstance(cell_ids, list) or len(cell_ids) < 2:
+            return JsonResponse({'error': '至少选择两个单元格'}, status=400)
+        cells = list(Cell.objects.filter(
+            id__in=cell_ids).select_related('lesson').order_by('order'))
+        if len(cells) != len(set(cell_ids)):
+            return JsonResponse({'error': '部分单元格不存在'}, status=400)
+        lesson = cells[0].lesson
+        if any(c.lesson_id != lesson.id for c in cells):
+            return JsonResponse({'error': '只能合并同一单元的单元格'}, status=400)
+        if not _can_edit_lesson(request.user, lesson):
+            return JsonResponse({'error': 'Permission denied'}, status=403)
+        orders = [c.order for c in cells]
+        if orders != list(range(orders[0], orders[0] + len(orders))):
+            return JsonResponse({'error': '只能合并相邻的单元格（中间不能隔着其它单元格）'},
+                                status=400)
+        if any(c.cell_type in ('image', 'video') for c in cells):
+            return JsonResponse({'error': '图片/视频单元格不支持合并'}, status=400)
+
+        first = cells[0]
+        has_text = any(c.cell_type == 'text' for c in cells)
+        merged_type = 'text' if has_text else 'code'
+        parts = []
+        for c in cells:
+            if c.cell_type == 'text':
+                md = (c.data.get('markdown') or '').strip()
+                if md:
+                    parts.append(md)
+            else:
+                src = (c.data.get('source') or '').strip()
+                if not src:
+                    continue
+                parts.append(f'```python\n{src}\n```' if has_text else src)
+        if not parts:
+            return JsonResponse({'error': '所选单元格没有可合并的内容'}, status=400)
+
+        if merged_type == 'text':
+            new_data = {'markdown': '\n\n'.join(parts), 'rendered_html': ''}
+        else:
+            new_data = {'source': '\n\n'.join(parts), 'output': '',
+                        'execution_count': 0}
+        handler = get_handler(merged_type)
+        if handler:
+            handler.validate(new_data)
+            new_data = handler.process(new_data)
+
+        gap = len(cells) - 1
+        with transaction.atomic():
+            CellVersion.objects.create(
+                cell=first,
+                snapshot={'cell_type': first.cell_type, 'data': first.data,
+                          'order': first.order},
+                editor=request.user,
+                change_description=f'合并 {len(cells)} 个单元格')
+            first.cell_type = merged_type
+            first.data = new_data
+            first.last_edited_by = request.user
+            first.save()
+            for c in cells[1:]:
+                c.delete()
+            # renumber the cells after the merge point (lowest first so the
+            # (lesson, order) unique constraint never collides)
+            for cell_id in Cell.objects.filter(
+                lesson=lesson, order__gt=first.order + gap
+            ).order_by('order').values_list('id', flat=True):
+                Cell.objects.filter(id=cell_id).update(order=F('order') - gap)
+
+        return JsonResponse({
+            'success': True,
+            'cell': {'id': first.id, 'cell_type': first.cell_type,
+                     'order': first.order},
+        })
+
+    except Exception as e:
+        return _error_response(e)
+
+
+@login_required
+@require_http_methods(["POST"])
+def split_cell(request, pk):
+    """Split a text/code cell at the given character position (拆分合并功能).
+
+    The position snaps back to a line boundary; the left part stays in the
+    original cell, the right part becomes a new cell right after it (order
+    renumbered). Both sides must be non-empty. The original content is kept
+    as a version snapshot before the split; code outputs reset (stale after
+    a split — run the cells again).
+    """
+    try:
+        cell = get_object_or_404(Cell, pk=pk)
+        if not _can_edit_lesson(request.user, cell.lesson):
+            return JsonResponse({'error': 'Permission denied'}, status=403)
+        if cell.cell_type not in ('text', 'code'):
+            return JsonResponse({'error': '只有文本和代码单元格支持拆分'}, status=400)
+        data = json.loads(request.body)
+        try:
+            position = int(data.get('position', -1))
+        except (TypeError, ValueError):
+            position = -1
+        source_key = 'markdown' if cell.cell_type == 'text' else 'source'
+        source = cell.data.get(source_key, '') or ''
+        if position < 0 or position > len(source):
+            return JsonResponse({'error': '拆分位置无效'}, status=400)
+        # snap to a line boundary at or before the position
+        while position > 0 and source[position - 1] != '\n':
+            position -= 1
+        left, right = source[:position], source[position:]
+        if not left.strip() or not right.strip():
+            return JsonResponse({'error': '拆分位置必须在内容中间（两侧都要有内容）'},
+                                status=400)
+
+        left_data = dict(cell.data)
+        left_data[source_key] = left
+        right_data = dict(cell.data)
+        right_data[source_key] = right
+        if cell.cell_type == 'code':
+            left_data['output'] = ''
+            left_data['execution_count'] = 0
+            right_data['output'] = ''
+            right_data['execution_count'] = 0
+        handler = get_handler(cell.cell_type)
+        if handler:
+            handler.validate(left_data)
+            left_data = handler.process(left_data)
+            handler.validate(right_data)
+            right_data = handler.process(right_data)
+
+        new_cell = None
+        with transaction.atomic():
+            # shift successors up by one (insert room for the right half)
+            for cell_id in Cell.objects.filter(
+                lesson=cell.lesson, order__gt=cell.order
+            ).order_by('-order').values_list('id', flat=True):
+                Cell.objects.filter(id=cell_id).update(order=F('order') + 1)
+            CellVersion.objects.create(
+                cell=cell,
+                snapshot={'cell_type': cell.cell_type, 'data': cell.data,
+                          'order': cell.order},
+                editor=request.user,
+                change_description='拆分单元格')
+            cell.data = left_data
+            cell.last_edited_by = request.user
+            cell.save()
+            new_cell = Cell.objects.create(
+                lesson=cell.lesson, cell_type=cell.cell_type,
+                order=cell.order + 1, data=right_data, created_by=request.user)
+
+        return JsonResponse({
+            'success': True,
+            'cell': {'id': new_cell.id, 'order': new_cell.order},
+        })
+
+    except Exception as e:
+        return _error_response(e)
+
+
+@login_required
+@require_http_methods(["POST"])
 def execute_cell(request, pk):
     """Execute a code cell (students must be enrolled in the course)"""
     try:
@@ -1284,7 +1513,7 @@ def restore_cell_version(request, pk, version_id):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('kernel_execute', limit=60, window_seconds=300)
+@rate_limit('kernel_execute')
 def kernel_execute(request, pk):
     """Execute code in the lesson's real Jupyter kernel (persistent state,
     rich outputs). Students must be enrolled; instructors/staff always may."""
@@ -1471,7 +1700,7 @@ def _kp_response_ok(data, status=200):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('kp_extract', limit=20, window_seconds=3600)
+@rate_limit('kp_extract')
 def course_kp_extract(request, pk):
     """AI-extract knowledge points for one course (async Celery + polling)."""
     course = get_object_or_404(Course, pk=pk)
@@ -1725,23 +1954,85 @@ def _cell_video_ai_guard(request, cell):
     return None
 
 
+def _cell_ai_context(cell, max_neighbor_chars=1500, max_grounding_chars=1200):
+    """小节上下文：课程/章节/小节标题 + 前面单元格内容 + 素材接地。
+
+    供单元格 AI 处理（指令式）保持与本小节一致——不偏离小节主题、不重复
+    前面单元格已讲过的内容。
+    """
+    lesson = cell.lesson
+    chapter = lesson.chapter
+    course = chapter.course
+    parts = [
+        f'[课程/章节/小节] 课程《{course.title}》 / 章节「{chapter.title}」'
+        f' / 小节「{lesson.title}」'
+    ]
+    prev_cells = list(Cell.objects.filter(
+        lesson=lesson, order__lt=cell.order).order_by('-order')[:4])
+    if prev_cells:
+        excerpts = []
+        used = 0
+        for c in reversed(prev_cells):
+            if c.cell_type == 'text':
+                text = (c.data.get('markdown') or '').strip()
+                kind = '文本'
+            elif c.cell_type == 'code':
+                text = (c.data.get('source') or '').strip()
+                kind = '代码'
+            else:
+                continue
+            if not text:
+                continue
+            if used + len(text) > max_neighbor_chars:
+                excerpts.append(f'（前文节选，{kind}）…\n'
+                                + text[:max_neighbor_chars - used])
+                used = max_neighbor_chars
+                break
+            excerpts.append(text)
+            used += len(text)
+        if excerpts:
+            parts.append(
+                '[前面单元格的内容——保持连贯、不要重复它们已讲的内容]\n'
+                + '\n\n'.join(excerpts))
+    try:
+        from apps.chat.notebook_tools import course_source, find_related_sections
+        query = f'{course.title} {chapter.title} {lesson.title}'
+        grounding = find_related_sections(
+            query, source_notebook=course_source(course) or None)
+        if grounding:
+            parts.append('[课程素材（接地）]\n' + grounding[:max_grounding_chars])
+    except Exception as e:
+        logger.warning('cell AI grounding skipped: %s', e)
+    return '\n\n'.join(parts)
+
+
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('cell_ai_text', limit=20, window_seconds=3600)
+@rate_limit('cell_ai_text')
 def cell_ai_text(request, pk):
-    """TextSkill: fill a text cell with AI-generated markdown."""
+    """TextSkill: fill/revise a text cell with AI-generated markdown.
+
+    指令式处理：输入框内容作为**指令**（如「补充示例」「改成表格」），
+    结合小节上下文（课程/章节/小节 + 前面单元格 + 素材接地）与当前单元格
+    内容执行；单元格为空时按指令围绕小节主题新写。
+    """
     cell = get_object_or_404(Cell, pk=pk)
     guard = _cell_ai_guard(request, cell)
     if guard:
         return guard
     try:
         data = json.loads(request.body or '{}')
-        topic = (data.get('topic') or '').strip()
-        context = (data.get('context') or '').strip()
-        if not topic:
-            return JsonResponse({'error': '请填写主题'}, status=400)
+        instruction = (data.get('instruction') or data.get('topic') or '').strip()
+        if not instruction:
+            return JsonResponse({
+                'error': '请输入处理指令（如「补充示例」「改成表格」）'}, status=400)
+        current = (data.get('current') or '').strip()
+        existing = current if current else (cell.data.get('markdown') or '').strip()
+        context = _cell_ai_context(cell)
         from apps.ai_agents.skills import TextSkill
-        result = TextSkill().run(topic, context=context)
+        skill = TextSkill()
+        result = (skill.revise(instruction, existing=existing, context=context)
+                  if existing else skill.run(instruction, context=context))
         if not result.get('content'):
             return JsonResponse({'error': 'AI 返回内容为空，请重试'}, status=400)
         return JsonResponse({'success': True, 'content': result['content']})
@@ -1751,21 +2042,29 @@ def cell_ai_text(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('cell_ai_code', limit=20, window_seconds=3600)
+@rate_limit('cell_ai_code')
 def cell_ai_code(request, pk):
-    """CodeSkill: fill a code cell with AI-generated Python."""
+    """CodeSkill: fill/revise a code cell with AI-generated Python.
+
+    与文本单元格一致：输入框为**指令**，结合小节上下文与当前代码执行。
+    """
     cell = get_object_or_404(Cell, pk=pk)
     guard = _cell_ai_guard(request, cell)
     if guard:
         return guard
     try:
         data = json.loads(request.body or '{}')
-        topic = (data.get('topic') or '').strip()
-        context = (data.get('context') or '').strip()
-        if not topic:
-            return JsonResponse({'error': '请填写主题'}, status=400)
+        instruction = (data.get('instruction') or data.get('topic') or '').strip()
+        if not instruction:
+            return JsonResponse({
+                'error': '请输入处理指令（如「改成函数形式」「补充注释」）'}, status=400)
+        current = (data.get('current') or '').strip()
+        existing = current if current else (cell.data.get('source') or '').strip()
+        context = _cell_ai_context(cell)
         from apps.ai_agents.skills import CodeSkill
-        result = CodeSkill().run(topic, context=context)
+        skill = CodeSkill()
+        result = (skill.revise(instruction, existing=existing, context=context)
+                  if existing else skill.run(instruction, context=context))
         if not result.get('content'):
             return JsonResponse({'error': 'AI 返回内容为空，请重试'}, status=400)
         return JsonResponse({'success': True, 'content': result['content']})
@@ -1775,7 +2074,7 @@ def cell_ai_code(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('cell_ai_image', limit=20, window_seconds=3600)
+@rate_limit('cell_ai_image')
 def cell_ai_image(request, pk):
     """ImageSkill: text-to-image via Doubao Seedream (default) or a Manim
     still frame — the skill falls back automatically (synchronous)."""
@@ -1839,7 +2138,7 @@ def cell_ai_image(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('cell_ai_video', limit=20, window_seconds=3600)
+@rate_limit('cell_ai_video')
 def cell_ai_video(request, pk):
     """VideoSkill: text-to-video — Doubao Seedance direct or a Manim
     animation, both run by the Celery task (frontend polls the status)."""

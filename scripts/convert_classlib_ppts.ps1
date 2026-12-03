@@ -4,6 +4,7 @@
 # idempotent: a .slides.txt newer than its source is left untouched.
 #
 # Usage:  powershell -ExecutionPolicy Bypass -File scripts/convert_classlib_ppts.ps1
+#         powershell -ExecutionPolicy Bypass -File scripts/convert_classlib_ppts.ps1 -InputFile <path/to/single.ppt>
 #
 # Output format (UTF-8, no BOM):
 #   幻灯片 1
@@ -13,6 +14,13 @@
 #
 #   幻灯片 2
 #   ...
+
+param(
+    # Single-file mode (used by the course-create upload flow): convert just
+    # this .ppt/.pptx (companion written next to it) instead of scanning
+    # the whole ClassLib directory.
+    [string]$InputFile = ''
+)
 
 function Get-ShapeText($shape, $depth = 0) {
     if ($depth -gt 2) { return '' }
@@ -53,14 +61,27 @@ $ErrorActionPreference = 'Stop'
 
 $root = Join-Path $PSScriptRoot '..' | Resolve-Path
 $classlib = Join-Path $root 'ClassLib'
-if (-not (Test-Path $classlib)) {
+if (-not $InputFile -and -not (Test-Path $classlib)) {
     Write-Error "ClassLib not found: $classlib"
     exit 1
 }
 
-$files = Get-ChildItem -Path $classlib -Recurse -Include *.ppt, *.pptx |
-    Where-Object { -not $_.Name.StartsWith('~$') } |   # skip PowerPoint lock files
-    Sort-Object FullName
+if ($InputFile) {
+    $resolved = Resolve-Path $InputFile -ErrorAction SilentlyContinue
+    if (-not $resolved) {
+        Write-Error "Input file not found: $InputFile"
+        exit 1
+    }
+    $files = @(Get-Item $resolved | Where-Object { $_.Extension -match '^\.pptx?$' })
+    if ($files.Count -eq 0) {
+        Write-Error "Not a .ppt/.pptx file: $InputFile"
+        exit 1
+    }
+} else {
+    $files = Get-ChildItem -Path $classlib -Recurse -Include *.ppt, *.pptx |
+        Where-Object { -not $_.Name.StartsWith('~$') } |   # skip PowerPoint lock files
+        Sort-Object FullName
+}
 
 if ($files.Count -eq 0) {
     Write-Host "No .ppt/.pptx files under ClassLib — nothing to do."

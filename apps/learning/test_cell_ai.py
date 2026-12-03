@@ -329,6 +329,116 @@ class CellAIEndpointTests(CellAISetup):
                               {'topic': '打印'})
         self.assertEqual(response.json()['content'], 'print(1)')
 
+    # -- 指令式处理（2026-12-03）：结合小节上下文与当前内容执行指令 --------
+
+    @staticmethod
+    def _silence_grounding():
+        return mock.patch('apps.chat.notebook_tools.find_related_sections',
+                          return_value='')
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.TextSkill')
+    def test_text_revise_passes_instruction_existing_and_context(
+            self, skill_cls, _cfg):
+        """有内容 + 指令 → revise：指令/当前内容/小节上下文全部传给模型。"""
+        skill_cls.return_value.revise.return_value = {'content': '新内容'}
+        self.text_cell.data = {'markdown': '原内容', 'rendered_html': ''}
+        self.text_cell.save()
+        # a previous cell with content (order below the target cell)
+        Cell.objects.create(
+            lesson=self.lesson, cell_type='text', order=4,
+            data={'markdown': '前面单元格的讲解', 'rendered_html': ''})
+        self.text_cell.order = 5
+        self.text_cell.save()
+        with self._silence_grounding():
+            response = self._post('learning:cell-ai-text', self.text_cell,
+                                  {'instruction': '补充示例'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['content'], '新内容')
+        revise_mock = skill_cls.return_value.revise
+        revise_mock.assert_called_once()
+        self.assertEqual(revise_mock.call_args.args[0], '补充示例')
+        kwargs = revise_mock.call_args.kwargs
+        self.assertEqual(kwargs['existing'], '原内容')
+        context = kwargs['context']
+        self.assertIn('小节「单元1」', context)
+        self.assertIn('前面单元格的讲解', context)
+        skill_cls.return_value.run.assert_not_called()
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.TextSkill')
+    def test_text_empty_cell_generates_with_section_context(
+            self, skill_cls, _cfg):
+        """空单元格 + 指令 → run：指令作为主题，上下文含小节标题。"""
+        skill_cls.return_value.run.return_value = {'content': '# 新'}
+        with self._silence_grounding():
+            response = self._post('learning:cell-ai-text', self.text_cell,
+                                  {'instruction': '讲解列表'})
+        self.assertEqual(response.status_code, 200)
+        run_mock = skill_cls.return_value.run
+        run_mock.assert_called_once()
+        self.assertEqual(run_mock.call_args.args[0], '讲解列表')
+        self.assertIn('小节「单元1」', run_mock.call_args.kwargs['context'])
+        skill_cls.return_value.revise.assert_not_called()
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    @mock.patch('apps.ai_agents.skills.CodeSkill')
+    def test_code_revise_prefers_unsaved_current(self, skill_cls, _cfg):
+        """编辑器里未保存的修改优先于数据库内容。"""
+        skill_cls.return_value.revise.return_value = {'content': 'def f(): pass'}
+        self.code_cell.data = {'source': '旧代码', 'output': '',
+                               'execution_count': 0}
+        self.code_cell.save()
+        with self._silence_grounding():
+            response = self._post('learning:cell-ai-code', self.code_cell,
+                                  {'instruction': '改成函数形式',
+                                   'current': '新编辑的代码'})
+        self.assertEqual(response.status_code, 200)
+        kwargs = skill_cls.return_value.revise.call_args.kwargs
+        self.assertEqual(kwargs['existing'], '新编辑的代码')
+        self.assertEqual(skill_cls.return_value.revise.call_args.args[0],
+                         '改成函数形式')
+        self.assertIn('小节「单元1」', kwargs['context'])
+
+    @mock.patch('apps.ai_agents.ai_config.is_configured', return_value=True)
+    def test_empty_instruction_with_existing_content_rejected(self, _cfg):
+        self.text_cell.data = {'markdown': '已有内容', 'rendered_html': ''}
+        self.text_cell.save()
+        response = self._post('learning:cell-ai-text', self.text_cell,
+                              {'instruction': '  '})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('请输入处理指令', response.json()['error'])
+
+    def test_text_skill_revise_prompt_contains_all_parts(self):
+        from apps.ai_agents.skills import TextSkill
+        harness_mock = mock.patch(
+            'apps.ai_agents.skills.cell_skills.HarnessCore.call',
+            return_value='## 更新后的内容').start()
+        self.addCleanup(mock.patch.stopall)
+        result = TextSkill().revise(
+            '补充示例', existing='原内容',
+            context='[课程/章节/小节] 课程《X》 / 章节「Y」 / 小节「Z」')
+        self.assertIn('更新后的内容', result['content'])
+        prompt = harness_mock.call_args[0][0]
+        self.assertIn('教师指令:\n补充示例', prompt)
+        self.assertIn('原内容', prompt)
+        self.assertIn('小节「Z」', prompt)
+        self.assertIn('COMPLETE updated cell content', prompt)
+
+    def test_code_skill_revise_prompt_contains_all_parts(self):
+        from apps.ai_agents.skills import CodeSkill
+        harness_mock = mock.patch(
+            'apps.ai_agents.skills.cell_skills.HarnessCore.call',
+            return_value='print(2)').start()
+        self.addCleanup(mock.patch.stopall)
+        result = CodeSkill().revise('加打印', existing='print(1)',
+                                    context='[课程/章节/小节] 小节「Z」')
+        self.assertEqual(result['content'], 'print(2)')
+        prompt = harness_mock.call_args[0][0]
+        self.assertIn('教师指令:\n加打印', prompt)
+        self.assertIn('print(1)', prompt)
+        self.assertIn('COMPLETE updated code', prompt)
+
     @mock.patch('apps.ai_agents.skills.ImageSkill')
     @mock.patch('apps.video_generator.manim_engine.render_script')
     def test_image_endpoint_returns_url(self, render_mock, skill_cls):
@@ -536,7 +646,8 @@ class EditorAIToolbarRenderTests(TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.content.decode('utf-8')
         self.assertIn('AI 生成课程内容', html)
-        self.assertIn('AI 生成内容', html)        # text cell
-        self.assertIn('AI 生成代码', html)        # code cell
+        self.assertIn('AI 处理指令：结合本小节前后内容与素材执行', html)  # text cell
+        self.assertIn('AI 处理指令：结合本小节前后内容执行', html)      # code cell
         self.assertIn('AI 生成配图', html)        # image cell
         self.assertIn('AI 生成动画', html)        # video cell
+        self.assertIn('AI 处理', html)

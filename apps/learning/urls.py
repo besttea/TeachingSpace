@@ -40,8 +40,10 @@ urlpatterns = [
 
     # Cell CRUD API
     path('api/cells/create/', views.create_cell, name='cell-create'),
+    path('api/cells/merge/', views.merge_cells, name='cell-merge'),
     path('api/cells/<int:pk>/update/', views.update_cell, name='cell-update'),
     path('api/cells/<int:pk>/delete/', views.delete_cell, name='cell-delete'),
+    path('api/cells/<int:pk>/split/', views.split_cell, name='cell-split'),
     path('api/cells/<int:pk>/execute/', views.execute_cell, name='cell-execute'),
     path('api/cells/<int:pk>/versions/', views.cell_versions, name='cell-versions'),
     path('api/cells/<int:pk>/versions/<int:version_id>/restore/', views.restore_cell_version, name='cell-restore-version'),

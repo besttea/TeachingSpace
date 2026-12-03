@@ -21,6 +21,11 @@ class Course(models.Model):
         help_text="ClassLib notebook used as AI grounding material "
                   "(display path, e.g. 'Python基础程序设计/第一课_基本数据结构.ipynb'; "
                   "'' = auto-match across the whole library)")
+    uploaded_material = models.CharField(
+        max_length=300, blank=True, default='',
+        help_text="Instructor-uploaded course-building material (media-relative "
+                  "path, e.g. 'uploads/materials/xxx.docx'); the AI grounding "
+                  "chain reads it as 'upload:<path>' when set. '' = no upload.")
     instructor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='courses_taught')
     thumbnail = models.ImageField(upload_to='course_thumbnails/', blank=True, null=True)
     is_published = models.BooleanField(default=False)

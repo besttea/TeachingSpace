@@ -568,7 +568,7 @@ def _parse_exam_specs(request) -> list:
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('exam_describe', limit=20, window_seconds=3600)
+@rate_limit('exam_describe')
 def exam_describe(request):
     """AI description autofill for the create form (plan v3 3.4): title in,
     1-2 sentence description out. Manual fallback when the model fails."""
@@ -812,7 +812,7 @@ def exam_edit(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('exam_ai_generate', limit=20, window_seconds=3600)
+@rate_limit('exam_ai_generate')
 def exam_ai_generate(request, pk):
     """Kick off AI generation of a full exam's questions (ExamSkill,
     two-phase). The exam row must exist and be empty; generation runs via
@@ -978,7 +978,7 @@ def exam_publish(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('question_ai_modify', limit=20, window_seconds=3600)
+@rate_limit('question_ai_modify')
 def question_ai_modify(request, pk):
     """AI-assisted exam question modification (skill mode).
 
@@ -1049,7 +1049,7 @@ def question_ai_modify(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('question_ai_grade', limit=20, window_seconds=3600)
+@rate_limit('question_ai_grade')
 def question_ai_grade(request, pk):
     """AI quality assessment for ONE question (grader role, plan v3 1.4).
 
@@ -1085,7 +1085,7 @@ def question_ai_grade(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('exam_ai_grade_all', limit=20, window_seconds=3600)
+@rate_limit('exam_ai_grade_all')
 def exam_ai_grade_all(request, pk):
     """Queue whole-exam AI quality assessment (async + polling, T40
     notification on completion)."""
@@ -1141,7 +1141,7 @@ def exam_questions_bulk_delete(request, pk):
 
 @login_required
 @require_http_methods(["POST"])
-@rate_limit('exam_questions_bulk_ai_modify', limit=20, window_seconds=3600)
+@rate_limit('exam_questions_bulk_ai_modify')
 def exam_questions_bulk_ai_modify(request, pk):
     """Queue batch AI modification of selected questions (async + polling,
     T40 notification on completion)."""

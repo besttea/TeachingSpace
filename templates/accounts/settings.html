@@ -321,11 +321,11 @@
                 <h5 class="mb-0"><i class="bi bi-shield-lock"></i> 全局参数（管理员）</h5>
             </div>
             <div class="card-body">
-                <h6 class="text-muted">请求限流（每用户；清空则用代码默认值）</h6>
+                <h6 class="text-muted">请求限流（每用户；两个输入都清空 = 恢复代码默认值）</h6>
                 <div class="table-responsive">
                     <table class="table table-sm align-middle">
                         <thead>
-                            <tr><th>端点</th><th>次数上限</th><th>窗口（秒）</th></tr>
+                            <tr><th>端点</th><th>次数上限（空 = 默认）</th><th>窗口（秒，空 = 默认）</th></tr>
                         </thead>
                         <tbody>
                             {% for row in rate_rows %}
@@ -334,17 +334,23 @@
                                 <td style="width: 160px;">
                                     <input type="number" class="form-control form-control-sm"
                                            name="rate_limit_{{ row.key }}"
-                                           value="{{ row.current_limit }}" min="1">
+                                           value="{{ row.current_limit }}" min="1"
+                                           placeholder="{{ row.default_limit }}">
                                 </td>
                                 <td style="width: 160px;">
                                     <input type="number" class="form-control form-control-sm"
                                            name="rate_window_{{ row.key }}"
-                                           value="{{ row.current_window }}" min="30">
+                                           value="{{ row.current_window }}" min="30"
+                                           placeholder="{{ row.default_window }}">
                                 </td>
                             </tr>
                             {% endfor %}
                         </tbody>
                     </table>
+                </div>
+                <div class="form-text mb-3">
+                    AI 生成类端点默认 200 次/小时（教师自备 token，真实成本由下方「AI 每日成本上限」兜底）；
+                    判分提交 10 次/分钟、内核执行 60 次/5 分钟为平台资源保护默认。修改后立即生效（各端点独立计数）。
                 </div>
                 <div class="row g-3">
                     <div class="col-md-4">

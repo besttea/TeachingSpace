@@ -21,6 +21,8 @@ import json
 import logging
 import os
 import re
+import zipfile
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from django.conf import settings
@@ -382,22 +384,8 @@ def get_notebook_digest(filename: str) -> Dict[str, Any]:
     return {"digest": digest[:MAX_RESULT_CHARS]}
 
 
-def _section_content(doc: NotebookDoc, section: str) -> Optional[str]:
+def _render_section(target) -> str:
     """Render one section's cells (source + output) as compact text."""
-    target = None
-    for s in doc.sections:
-        if s.number == section or s.title == section or s.label == section:
-            target = s
-            break
-    if target is None:
-        # allow loose title matching, e.g. section="标准数据类型" for "1.2 标准数据类型"
-        for s in doc.sections:
-            if section and (section in s.title or section in s.label):
-                target = s
-                break
-    if target is None:
-        return None
-
     parts = [f"节：{target.label}（共 {len(target.cells)} 个单元格）"]
     for cell in target.cells:
         if cell.is_noise:
@@ -416,6 +404,24 @@ def _section_content(doc: NotebookDoc, section: str) -> Optional[str]:
     return "\n\n".join(parts)
 
 
+def _section_content(doc: NotebookDoc, section: str) -> Optional[str]:
+    """Resolve one section of ``doc`` by number/title/label and render it."""
+    target = None
+    for s in doc.sections:
+        if s.number == section or s.title == section or s.label == section:
+            target = s
+            break
+    if target is None:
+        # allow loose title matching, e.g. section="标准数据类型" for "1.2 标准数据类型"
+        for s in doc.sections:
+            if section and (section in s.title or section in s.label):
+                target = s
+                break
+    if target is None:
+        return None
+    return _render_section(target)
+
+
 def get_notebook_section(filename: str, section: str) -> Dict[str, Any]:
     path = _resolve_notebook(filename)
     if path is None:
@@ -427,10 +433,22 @@ def get_notebook_section(filename: str, section: str) -> Dict[str, Any]:
     return {"section": content[:MAX_RESULT_CHARS]}
 
 
+def course_source(course) -> str:
+    """Grounding source for a course: the pinned ClassLib material first,
+    an instructor-uploaded material second (as ``upload:<path>``),
+    ``''`` = auto-match across the whole ClassLib library."""
+    if getattr(course, 'classlib_source', ''):
+        return course.classlib_source
+    if getattr(course, 'uploaded_material', ''):
+        return f"upload:{course.uploaded_material}"
+    return ''
+
+
 def find_related_sections(query: str, max_sections: int = 3,
                           max_chars: int = MAX_RESULT_CHARS,
                           source_notebook: Optional[str] = None) -> str:
-    """Scan ClassLib notebooks for sections related to ``query``.
+    """Scan ClassLib notebooks (or an uploaded material) for sections related
+    to ``query``.
 
     Used to auto-ground AI course generation in existing teaching material:
     returns the combined content of the best-matching sections ('' when
@@ -442,6 +460,13 @@ def find_related_sections(query: str, max_sections: int = 3,
     grounding deterministic instead of best-effort across the library. An
     unresolvable name (deleted/renamed notebook) logs a warning and falls
     back to the full scan — never an error.
+
+    A ``upload:<media-relative-path>`` value (a course's
+    ``uploaded_material``) pins grounding to an instructor-uploaded file
+    instead: .docx 大纲 (teaching rows become pseudo-sections via
+    ``OutlineDoc.to_sections``), .ipynb 讲义 or a .slides.txt companion are
+    all parsed with the shared parser. Path traversal is refused; an
+    unreadable upload falls back to the full ClassLib scan.
     """
     if not query:
         return ''
@@ -450,27 +475,51 @@ def find_related_sections(query: str, max_sections: int = 3,
     if not os.path.isdir(classlib_dir):
         return ''
 
-    notebooks = None
+    # [(display, path, sections|None)] — sections None = parse lazily below.
+    materials = None
     if source_notebook:
-        path = _resolve_notebook(source_notebook)
-        if path is None:
-            logger.warning(
-                'find_related_sections: source_notebook %r not resolvable — '
-                'falling back to a full ClassLib scan', source_notebook)
+        if source_notebook.startswith('upload:'):
+            rel = source_notebook[len('upload:'):]
+            root = Path(settings.MEDIA_ROOT).resolve()
+            abs_path = (root / rel.replace('/', os.sep)).resolve()
+            if str(abs_path).startswith(str(root)) and abs_path.is_file():
+                try:
+                    doc = parse_material(str(abs_path))
+                    sections = (doc.sections if isinstance(doc, NotebookDoc)
+                                else doc.to_sections())
+                    materials = [(f'upload:{rel}', str(abs_path), sections)]
+                except (OSError, ValueError, json.JSONDecodeError,
+                        zipfile.BadZipFile):
+                    materials = None
+            if materials is None:
+                logger.warning(
+                    'find_related_sections: upload source %r not readable — '
+                    'falling back to a full ClassLib scan', source_notebook)
         else:
-            display = os.path.relpath(path, classlib_dir).replace(os.sep, '/')
-            notebooks = [(display, path)]
+            path = _resolve_notebook(source_notebook)
+            if path is None:
+                logger.warning(
+                    'find_related_sections: source_notebook %r not resolvable — '
+                    'falling back to a full ClassLib scan', source_notebook)
+            else:
+                display = os.path.relpath(path, classlib_dir).replace(os.sep, '/')
+                materials = [(display, path, None)]
 
     tokens = [t for t in re.split(r'[\s，,、。;；:：/\\|]+', query) if len(t) >= 2]
     candidates = []  # (score, label, content)
 
-    for display, full_path in (notebooks if notebooks is not None
-                               else _iter_classlib_notebooks()):
-        try:
-            doc = parse_material(full_path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            continue
-        for section in doc.sections:
+    scan = materials if materials is not None else (
+        (display, path, None) for display, path in _iter_classlib_notebooks())
+    for display, full_path, sections in scan:
+        if sections is None:
+            try:
+                doc = parse_material(full_path)
+                sections = (doc.sections if isinstance(doc, NotebookDoc)
+                            else doc.to_sections())
+            except (OSError, ValueError, json.JSONDecodeError,
+                    zipfile.BadZipFile):
+                continue
+        for section in sections:
             if section.number == '':  # intro sections carry no topic
                 continue
             score = 0
@@ -493,7 +542,7 @@ def find_related_sections(query: str, max_sections: int = 3,
                     score += 1
             if score <= 0:
                 continue
-            content = _section_content(doc, section.number) or ''
+            content = _render_section(section) or ''
             candidates.append((score, f'{display} · {section.label}', content))
 
     candidates.sort(key=lambda item: item[0], reverse=True)
