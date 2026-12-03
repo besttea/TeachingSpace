@@ -465,47 +465,69 @@
     <div class="card mb-4">
         <div class="card-header bg-light">
             <i class="bi bi-signpost-split"></i> 知识点学习路径
-            <span class="small text-muted ms-2">左 → 右为先修关系；点击节点跳转课程单元</span>
+            <span class="small text-muted ms-2">按章节分组（树形）；箭头为先修 → 后继，点击知识点跳转课程单元</span>
         </div>
         <div class="card-body py-2">
+            <div class="small mb-2">
+                <span class="badge bg-success me-1">绿</span>已掌握
+                <span class="badge bg-warning text-dark me-1 ms-2">黄</span>学习中
+                <span class="badge bg-secondary me-1 ms-2">灰</span>未开始
+            </div>
+            {% if not path_graph.edges %}
+            <div class="small text-muted mb-2">
+                本课程还没有设置知识点前置关系——教师可在「知识点库」点「AI 建议前置」自动生成后采纳。
+            </div>
+            {% endif %}
             {% if kp_path_has_blocked %}
             <div class="small text-danger mb-2">红色前置 = 尚未掌握，建议先学会再进入后续知识点。</div>
             {% endif %}
-            <div class="table-responsive">
-                <svg viewBox="0 0 {{ path_graph.width }} {{ path_graph.height }}"
-                     style="max-width: 100%; min-height: {{ path_graph.height }}px;">
+            <!-- 固定 1:1 像素渲染 + 横向滚动，字体不随容器缩放 -->
+            <div style="overflow-x: auto; border: 1px solid #eee; border-radius: 4px; background: #fcfcfc;">
+                <svg width="{{ path_graph.width }}" height="{{ path_graph.height }}"
+                     viewBox="0 0 {{ path_graph.width }} {{ path_graph.height }}">
                     <defs>
-                        <marker id="arrowhead" markerWidth="8" markerHeight="8"
-                                refX="8" refY="4" orient="auto">
-                            <path d="M0,0 L8,4 L0,8 Z" fill="#9aa4af"/>
+                        <marker id="arrowhead" markerWidth="7" markerHeight="7"
+                                refX="7" refY="3.5" orient="auto">
+                            <path d="M0,0 L7,3.5 L0,7 Z" fill="#b6c0ca"/>
                         </marker>
                     </defs>
                     {% for from_node, to_node in path_graph.edges %}
                     <line x1="{{ from_node.x }}" y1="{{ from_node.y }}"
                           x2="{{ to_node.x }}" y2="{{ to_node.y }}"
-                          stroke="#9aa4af" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+                          stroke="#b6c0ca" stroke-width="1.2" marker-end="url(#arrowhead)"/>
                     {% endfor %}
                     {% for node in path_graph.nodes %}
                     <g>
-                        {% if node.url %}
+                        {% if node.kind == 'chapter' %}
+                        <rect x="{{ node.x|add:'-80' }}" y="{{ node.y|add:'-13' }}"
+                              width="160" height="26" rx="6"
+                              fill="#eef3f8" stroke="#8fa8c0" stroke-width="1.4"/>
+                        <text x="{{ node.x }}" y="{{ node.y|add:4 }}" text-anchor="middle"
+                              font-size="12" font-weight="bold" font-family="sans-serif"
+                              fill="#3b5b80">{{ node.label|truncatechars:14 }}</text>
+                        {% elif node.url %}
                         <a href="{{ node.url }}">
-                            <rect x="{{ node.x|add:-70 }}" y="{{ node.y|add:-14 }}"
-                                  width="140" height="28" rx="14"
-                                  fill="{% if node.state == '已掌握' %}#d1e7dd{% elif node.state == '学习中' %}#fff3cd{% else %}#e9ecef{% endif %}"
-                                  stroke="{% if node.state == '已掌握' %}#198754{% elif node.state == '学习中' %}#997404{% else %}#6c757d{% endif %}"/>
+                            <rect x="{{ node.x|add:'-66' }}" y="{{ node.y|add:'-13' }}"
+                                  width="132" height="26" rx="13"
+                                  fill="{% if node.state == '已掌握' %}#e8f5e9{% elif node.state == '学习中' %}#fff8e1{% else %}#f5f5f5{% endif %}"
+                                  stroke="{% if node.state == '已掌握' %}#4caf50{% elif node.state == '学习中' %}#fbc02d{% else %}#bdbdbd{% endif %}"
+                                  stroke-width="1.4"/>
                             <text x="{{ node.x }}" y="{{ node.y|add:4 }}" text-anchor="middle"
-                                  font-size="12" fill="#212529">{{ node.kp.title|truncatechars:16 }}</text>
+                                  font-size="11" font-family="sans-serif" fill="#333">{{ node.kp.title|truncatechars:14 }}</text>
                         </a>
                         {% else %}
-                        <rect x="{{ node.x|add:-70 }}" y="{{ node.y|add:-14 }}"
-                              width="140" height="28" rx="14" fill="#e9ecef" stroke="#6c757d"/>
+                        <rect x="{{ node.x|add:'-66' }}" y="{{ node.y|add:'-13' }}"
+                              width="132" height="26" rx="13" fill="#f5f5f5" stroke="#bdbdbd" stroke-width="1.4"/>
                         <text x="{{ node.x }}" y="{{ node.y|add:4 }}" text-anchor="middle"
-                              font-size="12" fill="#212529">{{ node.kp.title|truncatechars:16 }}</text>
+                              font-size="11" font-family="sans-serif" fill="#333">{{ node.kp.title|truncatechars:14 }}</text>
                         {% endif %}
-                        <text x="{{ node.x }}" y="{{ node.y|add:24 }}" text-anchor="middle"
-                              font-size="10" fill="{% if node.state == '已掌握' %}#198754{% elif node.state == '学习中' %}#997404{% else %}#6c757d{% endif %}">
+                        {% if node.kind == 'kp' %}
+                        <text x="{{ node.x }}" y="{{ node.y|add:22 }}" text-anchor="middle"
+                              font-size="9" font-family="sans-serif"
+                              fill="{% if node.state == '已掌握' %}#4caf50{% elif node.state == '学习中' %}#b28704{% else %}#999{% endif %}">
                             {{ node.state }}
                         </text>
+                        {% endif %}
                     </g>
                     {% endfor %}
                 </svg>

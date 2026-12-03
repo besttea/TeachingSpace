@@ -12,8 +12,9 @@ from apps.training.path_layout import layout_path
 
 
 class A2LayoutTests(TestCase):
-    def _kp(self, title):
-        return KnowledgePoint.objects.create(course=self.course, title=title)
+    def _kp(self, title, chapter=None):
+        return KnowledgePoint.objects.create(
+            course=self.course, chapter=chapter, title=title)
 
     def setUp(self):
         instructor = User.objects.create_user(
@@ -22,57 +23,68 @@ class A2LayoutTests(TestCase):
         self.course = Course.objects.create(
             title='布局课', slug='layout-course', instructor=instructor,
             difficulty_level='beginner', is_published=True)
+        self.ch1 = Chapter.objects.create(
+            course=self.course, title='第1章 基础', order=1)
+        self.ch2 = Chapter.objects.create(
+            course=self.course, title='第2章 进阶', order=2)
 
-    def test_prereq_left_of_dependent(self):
-        a = self._kp('基础')
-        b = self._kp('进阶')
-        b.prerequisites.add(a)
-        rows = [
-            {'kp': a, 'state': '已掌握', 'prereqs': []},
-            {'kp': b, 'state': '未开始', 'prereqs': [a]},
+    def _rows(self):
+        return [
+            {'kp': kp, 'state': '未开始',
+             'prereqs': list(kp.prerequisites.all())}
+            for kp in self.course.knowledge_points.order_by('order', 'id')
         ]
-        graph = layout_path(rows)
+
+    def test_chapter_tree_columns(self):
+        a = self._kp('变量', self.ch1)
+        b = self._kp('循环', self.ch1)
+        c = self._kp('递归', self.ch2)
+        graph = layout_path(self._rows())
+        kp_nodes = {n['kp'].id: n for n in graph['nodes']
+                    if n['kind'] == 'kp'}
+        chapter_nodes = {n['label']: n for n in graph['nodes']
+                         if n['kind'] == 'chapter'}
+        self.assertEqual(set(chapter_nodes), {'第1章 基础', '第2章 进阶'})
+        # 同章知识点同列（x 相同）；不同章不同列
+        self.assertEqual(kp_nodes[a.id]['x'], kp_nodes[b.id]['x'])
+        self.assertNotEqual(kp_nodes[a.id]['x'], kp_nodes[c.id]['x'])
+
+    def test_cross_chapter_prereq_edge(self):
+        a = self._kp('变量', self.ch1)
+        c = self._kp('递归', self.ch2)
+        c.prerequisites.add(a)
+        graph = layout_path(self._rows())
+        self.assertEqual(len(graph['edges']), 1)
+        self.assertEqual(graph['edges'][0][0]['kp'].id, a.id)
+        self.assertEqual(graph['edges'][0][1]['kp'].id, c.id)
+
+    def test_unbound_chapter_group(self):
+        self._kp('游离知识点', None)
+        graph = layout_path(self._rows())
+        labels = [n['label'] for n in graph['nodes']
+                  if n['kind'] == 'chapter']
+        self.assertIn('未分章', labels)
+
+    def test_level_method_still_available(self):
+        a = self._kp('基础', self.ch1)
+        b = self._kp('进阶', self.ch1)
+        b.prerequisites.add(a)
+        graph = layout_path(self._rows(), method='level')
         node_map = {n['kp'].id: n for n in graph['nodes']}
         self.assertLess(node_map[a.id]['x'], node_map[b.id]['x'])
         self.assertEqual(len(graph['edges']), 1)
-        self.assertEqual(graph['edges'][0][0]['kp'].id, a.id)
 
-    def test_chain_levels(self):
-        a, b, c = self._kp('a'), self._kp('b'), self._kp('c')
-        b.prerequisites.add(a)
-        c.prerequisites.add(b)
-        rows = [
-            {'kp': k, 'state': '未开始',
-             'prereqs': list(k.prerequisites.all())}
-            for k in (a, b, c)
-        ]
-        graph = layout_path(rows)
-        node_map = {n['kp'].id: n for n in graph['nodes']}
-        self.assertEqual(node_map[a.id]['level'], 0)
-        self.assertEqual(node_map[b.id]['level'], 1)
-        self.assertEqual(node_map[c.id]['level'], 2)
-
-    def test_cycle_safe(self):
-        a, b = self._kp('a'), self._kp('b')
-        a.prerequisites.add(b)
-        b.prerequisites.add(a)
-        rows = [
-            {'kp': k, 'state': '未开始',
-             'prereqs': list(k.prerequisites.all())}
-            for k in (a, b)
-        ]
-        graph = layout_path(rows)  # 不抛异常
-        self.assertEqual(len(graph['nodes']), 2)
+    def test_unknown_method_raises(self):
+        with self.assertRaises(ValueError):
+            layout_path(self._rows(), method='random_forest')
 
     def test_page_renders_svg_path(self):
-        chapter = Chapter.objects.create(
-            course=self.course, title='第1章', order=1)
         a = KnowledgePoint.objects.create(
-            course=self.course, chapter=chapter, title='基础', order=1)
-        Lesson.objects.create(chapter=chapter, title='基础单元',
+            course=self.course, chapter=self.ch1, title='基础', order=1)
+        Lesson.objects.create(chapter=self.ch1, title='基础单元',
                               order=1, status='published')
         b = KnowledgePoint.objects.create(
-            course=self.course, chapter=chapter, title='进阶', order=2)
+            course=self.course, chapter=self.ch1, title='进阶', order=2)
         b.prerequisites.add(a)
         student = User.objects.create_user(
             username='student', email='s@example.com',
@@ -82,7 +94,8 @@ class A2LayoutTests(TestCase):
         response = self.client.get(reverse(
             'learning:course-detail', args=[self.course.slug]))
         self.assertContains(response, '<svg')
-        self.assertContains(response, '基础')
+        self.assertContains(response, '第1章 基础')  # 章节节点
+        self.assertContains(response, '基础')       # 知识点节点
         self.assertContains(response, '左 → 右为先修关系')
 
 

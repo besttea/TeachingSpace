@@ -161,15 +161,18 @@ class CourseDetailView(DetailView):
                 context['kp_path'] = path_rows
                 context['kp_path_has_blocked'] = any(
                     r['blocked'] for r in path_rows)
-                # A2：路径图布局 + 节点跳转目标（章节首个已发布单元）
+                # A2：路径图布局（默认按章节建树，方法注册表可扩展：
+                # 分类树/随机森林等）+ kp 节点跳转目标（章节首个已发布单元）
                 from apps.training.path_layout import layout_path
-                graph = layout_path(path_rows)
+                graph = layout_path(path_rows, method='chapter_tree')
                 lesson_by_chapter = {}
                 for lesson in Lesson.objects.filter(
                         chapter__course=self.object, status='published'
                 ).order_by('chapter_id', 'order'):
                     lesson_by_chapter.setdefault(lesson.chapter_id, lesson)
                 for node in graph['nodes']:
+                    if node.get('kind') != 'kp':
+                        continue
                     lesson = lesson_by_chapter.get(node['kp'].chapter_id)
                     node['url'] = (reverse('learning:lesson-detail',
                                            args=[lesson.id])
