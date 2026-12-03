@@ -177,6 +177,9 @@ python manage.py generate_exam --course python-basics --question-count 20 --sett
 
 # Rebuild the QKV question index (v4 Phase 1 — idempotent full resync)
 python manage.py rebuild_question_index --settings=config.settings.development
+
+# Export anonymized teaching-experiment data (paper support, T69)
+python manage.py export_teaching_data --output teaching_data --settings=config.settings.development
 ```
 
 Planned (not yet implemented): `generate_video_script`, `render_manim_video`, `batch_generate_content`, `test_ai_agents`.
@@ -425,6 +428,7 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
   - Editor user
   - Change description
   - Timestamp
+- `EngineeringCase`（T70/T74 申报书）：工程案例——背景/操作步骤 JSON/图纸 JSON/AI 演示动画 URL/知识点绑定；教师课程页增删改 + 学生详情页（草稿 404）+ 聊天助手摘要纳入；`generate_case_animation_task`（Seedance 直出/Manim 回退）生成演示动画
 - `Video`: Video tutorials and Manim animations
   - Source type (manim_generated, uploaded, external)
   - Manim script (if AI-generated)
@@ -542,7 +546,7 @@ Create a `.env` file based on `.env.example`:
   - ✅ Custom API base URL support
   - ✅ **学生侧闭环（v3）**: 知识点掌握度 + 薄弱一键练（training/mastery.py）+ 错题本（training/wrong_book.py：练习最新未通过 + 考试错题自动收集、课程→知识点分组、「已掌握」归档存 User.preferences、去练习/看解析/复习单元（T46））+ 考试结果按知识点分析（examination/kp_analysis.py：已判分作答按知识点聚合、最弱优先，学生结果页 + 教师评阅台同源视图）+ **申报书 P0 三件套（T65-T67）**：自适应推荐引擎（training/recommender.py：前置满足+未掌握+有资源，重做/练习/学习三动作，仪表盘建议卡）、学生学情报告（training/learning_report.py，/training/learning-report/）、教师班级学情看板（training/classroom.py，课程管理页热力矩阵+预警名单）
   - ✅ **教师工具链（v3 全部收口）**: 站内通知（T40）+ 工作台全局搜索（T41）+ 考试管理筛选分组（T48）+ 练习列表课程分组（T51）+ 新教师引导横幅（T42）+ 考试表单 AI 补全/课程联动/即时校验（T43）+ 题目批量删除与批量 AI 修改、练习批量删除（T44）+ 题目质量评估（T36）+ 难度自动校准（T37，样本≥20 人工确认采纳）
-  - ✅ 646 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, view/command coverage for examination/training/learning, notifications, wrong-book, bulk ops, calibration) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
+  - ✅ 788 fast tests (sandbox escapes, grading, auth, permissions, XSS filter, AI tool loop, knowledge-point pipeline, view/command coverage for examination/training/learning, notifications, wrong-book, bulk ops, calibration, KP behavior stats, engineering cases, recommendation engine) + slow suite (real Manim render); core-module coverage gate ≥80% in CI (currently 85%) — run via `pytest` or `manage.py test`
 
 **In Progress/Pending:**
 - ⏳ **Video Generation System（剩余工程项）**:

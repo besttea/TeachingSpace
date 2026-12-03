@@ -72,7 +72,7 @@ docker compose up -d
 ## 🧪 测试与质量
 
 ```bash
-pytest -q                          # 646 个测试：沙箱逃逸、判分、权限、XSS、AI 工具循环、知识点管道、错题本、站内通知、批量操作、难度校准、证书、真实 Manim 渲染（slow 标记）等
+pytest -q                          # 788 个测试：沙箱逃逸、判分、权限、XSS、AI 工具循环、知识点管道、错题本、站内通知、批量操作、难度校准、知识点行为统计、工程案例、证书、真实 Manim 渲染（slow 标记）等
 ruff check apps config             # lint（CI 强制）
 pytest -m "not slow" --cov=apps/code_runner --cov=apps/learning \
     --cov=apps/training --cov=apps/examination   # 核心模块覆盖率（CI ≥80% 门禁，当前 85%）

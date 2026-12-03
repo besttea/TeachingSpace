@@ -60,7 +60,7 @@ video_generator  Manim 视频校验与渲染
 | 异步 | Celery + Redis（开发默认 eager 内联，无需 broker） |
 | 视频 | Manim Community（CLI 子进程渲染）+ FFmpeg |
 | PDF | reportlab（STSong-Light CID 中文字体，无需字体文件） |
-| 测试 | pytest + pytest-cov（646 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
+| 测试 | pytest + pytest-cov（788 个测试，核心模块覆盖率 ≥80% CI 门禁，当前 85%） |
 
 ## 3. 目录结构
 
@@ -469,6 +469,19 @@ v3（OPTIMIZATION_PLAN T33-T51）新增的独立模块，均遵循「纯查询�
 | 聚合搜索 | `learning.views.instructor_search` | 六类内容各限 5 条、仅本人、`?q=` 空返回空组 |
 | 模板过滤器 | `apps/examination/templatetags/exam_filters.py::stat_get` | 模板无法按下标取 dict——按 id 取统计/校准数据的统一入口 |
 
+**申报书对齐批次新增模块（T62-T74，2026-12）**：
+
+| 模块 | 位置 | 职责与关键决策 |
+|------|------|----------------|
+| 按角色凭证 | `apps/core/credentials_db.py` | 六类模型各自 token：文本角色（default/planner/worker/grader）各有 api_key+base_url，image/video 各有 token；解析链 = 用户角色 → 用户默认 → env → 管理员角色 → 管理员默认；`AICredentialMiddleware` + 8 个 Celery 任务 `set_ai_user(owner)` 传播当前用户（ContextVar）；harness 客户端缓存键含解析后 api_key——密钥不跨用户串用 |
+| 自适应推荐 | `apps/training/recommender.py` | 「前置已满足 + 未掌握 + 有可操作资源」的推荐（重做错题/去练习/去学习），最弱优先；规则文案无 AI 依赖；错题集复用 wrong_book 的最新提交规则 |
+| 学情报告 | `apps/training/learning_report.py` | 每课程聚合：掌握度分布、错题统计、练习/考试概览、薄弱诊断 + 纠正建议（规则文案） |
+| 班级学情 | `apps/training/classroom.py` | 学生×知识点掌握度矩阵（≤12 列热力表）、按掌握率排序、预警名单（<30%）；仅课程管理者计算 |
+| 路径图布局 | `apps/training/path_layout.py` | **方法注册表**：`chapter_tree`（默认：每章一列树形、前置箭头可跨列、未分章归组）与 `level`（前置层级 DAG）——新归类方法（分类树/随机森林）只需注册布局函数，模板零改动 |
+| 知识点行为统计 | `apps/training/kp_stats.py` + `KnowledgePointStats`（training 0003） | 三记录点全部 F() 原子累加：打开单元→章节知识点点开+1；心跳→时长按章节知识点均摊（余数给首个）；判分完成→训练+1（通过时成果+1）；仅已选课学生入库 |
+| 工程案例 | `apps/learning/models.py::EngineeringCase`（learning 0006） | 背景/操作步骤 JSON/图纸 JSON/动画 URL/知识点绑定；`generate_case_animation_task`（Seedance 直出或 Manim 回退 → `ai_animation_url`）；草稿课程案例对学生 404；聊天助手 digest 纳入案例清单 |
+| 实验数据导出 | `apps/training/management/commands/export_teaching_data.py` | students/submissions/attempts 三 CSV，默认 SHA1 脱敏（--no-anonymize 可关），教师不入学生行 |
+
 **约定备忘**：练习/考试列表的「按课程分组」统一用 `F('course_id').asc(nulls_last=True)`（SQLite 的 NULL 默认排最前，必须显式 `nulls_last`）；分组头用 `{% ifchanged %}` 渲染，勿在模板里做每行查询。
 
 ## 7. 管理命令参考
@@ -579,7 +592,9 @@ docker compose exec web python manage.py createsuperuser
 
 | 项 | 状态 | 说明 |
 |----|------|------|
-| v3 路线图（T33-T51） | ✅ 全部收口 | 2026-12-01 五个冲刺完成（见 OPTIMIZATION_PLAN 执行记录）；快速测试 363 → 646 |
+| v3 路线图（T33-T51） | ✅ 全部收口 | 2026-12-01 五个冲刺完成（见 OPTIMIZATION_PLAN 执行记录）；快速测试 363 → 788 |
+| 申报书对齐（T52-T74） | ✅ 全部收口 | 对照《AI 赋能土木工程软件改革》申报书：助手接入平台课程库（T52）、考试编辑/章节范围/题型分值（T58-T61）、按角色个人密钥（T62）、发布修复（T63）、逐小节提炼（T64）、推荐引擎/学情报告/班级看板（T65-T67）、数据导出（T68-T69）、工程案例库一期+AI 演示动画（T70/T74）、路径图与练习推荐（T71-T72）、知识点行为统计（T73）；计划文档 `docs/对照申报书改进计划.md` |
+| 学习路径新归类方法 | 待排期 | 路径图布局注册表已预留（`path_layout.METHODS`），分类树/随机森林等机器学习归类方法按需注册新布局函数 |
 | 视频 CDN/对象存储 | 未实现 | 渲染产物与缩略图本地存储；生产 CDN 归档待做 |
 | 流式 AI 内容生成 | 未实现 | 生成类任务为异步+轮询（非 SSE）；聊天为打字机渐进渲染，真实 SSE 待做 |
 | 静态资源本地化 | 待做 | 全部静态库走 cdn.bootcdn.net（1.4.2 止血方案）；内网部署前应 vendor 到本地 static/（WhiteNoise 已就绪） |
