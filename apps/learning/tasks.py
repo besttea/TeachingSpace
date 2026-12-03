@@ -558,3 +558,77 @@ def generate_cell_video_task(self, cell_id: int, topic: str):
         notify_task(cell.lesson.chapter.course.instructor,
                     f'视频「{topic[:40]}」生成失败：{str(e)[:120]}',
                     link=reverse('learning:lesson-edit', args=[cell.lesson.id]))
+
+
+def _case_anim_status_key(case_id):
+    return f'case_anim_status:{case_id}'
+
+
+def case_anim_status(case_id) -> dict:
+    return cache.get(_case_anim_status_key(case_id)) or {'status': 'none'}
+
+
+@shared_task(bind=True, max_retries=_MAX_RETRIES)
+def generate_case_animation_task(self, case_id: int, topic: str):
+    """工程案例 AI 演示动画（申报书 D1 二期）：VideoSkill（豆包 Seedance
+    直出 或 Manim 本地渲染）→ 写入 case.ai_animation_url。失败自动回退
+    Manim（skill 内部），任务仅重试一次。"""
+    from apps.learning.models import EngineeringCase
+
+    case = EngineeringCase.objects.filter(pk=case_id).first()
+    if case is None:
+        return
+
+    from apps.core.credentials_db import set_ai_user
+    set_ai_user(case.created_by or case.course.instructor)
+
+    cache.set(_case_anim_status_key(case_id), {'status': 'running'}, _STATUS_TTL)
+    try:
+        from apps.ai_agents.skills import VideoSkill
+        from apps.ai_agents.skill_config import skill_params
+        from apps.video_generator.manim_engine import render_script
+
+        params = skill_params('video_generation')
+        result = VideoSkill().run(topic, duration=params['default_duration'])
+
+        if result.get('backend') == 'doubao_seedance':
+            if not result.get('success'):
+                raise ValueError(result.get('error', '豆包 Seedance 视频生成失败'))
+            url = result['url']
+        else:
+            script = result.get('script', '')
+            if not script:
+                raise ValueError('AI 未能生成有效的 Manim 脚本')
+            rendered = render_script(script, quality=params['render_quality'],
+                                     timeout=params['render_timeout'])
+            if not rendered.get('success'):
+                raise ValueError(rendered.get('error', '渲染失败'))
+            from django.conf import settings
+            import os
+            rel = os.path.relpath(rendered['video_path'],
+                                  settings.MEDIA_ROOT).replace(os.sep, '/')
+            url = f'{settings.MEDIA_URL}{rel}'
+
+        case.ai_animation_url = url
+        case.save(update_fields=['ai_animation_url', 'updated_at'])
+        cache.set(_case_anim_status_key(case_id), {
+            'status': 'done', 'url': url,
+        }, _STATUS_TTL)
+        notify_task(case.course.instructor,
+                    f'工程案例「{case.title}」演示动画已生成',
+                    link=reverse('learning:case-detail', args=[case.id]))
+    except Exception as e:
+        logger.warning('case animation attempt %s failed: %s',
+                       self.request.retries + 1, e)
+        if self.request.retries < self.max_retries and not self.request.is_eager:
+            cache.set(_case_anim_status_key(case_id), {
+                'status': 'retrying', 'error': str(e)[:200],
+            }, _STATUS_TTL)
+            raise self.retry(exc=e, countdown=_retry_countdown(self.request.retries))
+        logger.exception('case animation failed for case %s', case_id)
+        cache.set(_case_anim_status_key(case_id), {
+            'status': 'error', 'error': str(e)[:200],
+        }, _STATUS_TTL)
+        notify_task(case.course.instructor,
+                    f'工程案例「{case.title}」演示动画生成失败：{str(e)[:120]}',
+                    link=reverse('learning:case-detail', args=[case.id]))

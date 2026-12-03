@@ -21,11 +21,37 @@
 
     {% if case.ai_animation_url %}
     <div class="card mb-4">
-        <div class="card-header bg-white"><i class="bi bi-film"></i> AI 演示动画</div>
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-film"></i> AI 演示动画</span>
+            {% if can_manage %}
+            <span class="d-flex align-items-center gap-2">
+                <span id="animBadge" class="small text-muted"></span>
+                <button class="btn btn-sm btn-outline-primary" onclick="caseAnimFlow()">
+                    <i class="bi bi-stars"></i> 重新生成动画
+                </button>
+            </span>
+            {% endif %}
+        </div>
         <div class="card-body">
             <video controls class="w-100" preload="none">
                 <source src="{{ case.ai_animation_url }}" type="video/mp4">
             </video>
+        </div>
+    </div>
+    {% elif can_manage %}
+    <div class="card mb-4">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-film"></i> AI 演示动画</span>
+            <span class="d-flex align-items-center gap-2">
+                <span id="animBadge" class="small text-muted"></span>
+                <button class="btn btn-sm btn-outline-primary" onclick="caseAnimFlow()">
+                    <i class="bi bi-stars"></i> AI 生成演示动画
+                </button>
+            </span>
+        </div>
+        <div class="card-body text-muted small">
+            基于案例名称与简介生成演示动画（豆包 Seedance 文生视频，失败自动回退 Manim 动画）——
+            生成完成后站内通知会提醒你。
         </div>
     </div>
     {% endif %}
@@ -67,4 +93,60 @@
     </div>
     {% endif %}
 </div>
+
+{% if can_manage %}
+<script>
+    // 案例演示动画生成（D1 二期：异步 + 轮询 + 站内通知兜底）
+    async function caseAnimFlow() {
+        const badge = document.getElementById('animBadge');
+        if (!confirm('基于案例名称与简介生成演示动画？（视频生成约需几分钟）')) return;
+        badge.textContent = '⏳ 生成中…';
+        try {
+            const resp = await fetch('/learning/api/cases/{{ case.id }}/ai-animation/', {
+                method: 'POST',
+                headers: {'X-CSRFToken': csrftoken, 'Content-Type': 'application/json'},
+                body: JSON.stringify({})
+            });
+            const data = await resp.json();
+            if (data.error) {
+                badge.textContent = '';
+                alert('生成失败: ' + data.error);
+                return;
+            }
+            if (data.queued) {
+                await pollCaseAnim(badge);
+            } else if (data.status && data.status.status === 'done') {
+                badge.textContent = '';
+                location.reload();
+            } else {
+                badge.textContent = '';
+                alert('生成失败，请稍后重试');
+            }
+        } catch (e) {
+            badge.textContent = '';
+            alert('请求失败，请重试');
+        }
+    }
+
+    async function pollCaseAnim(badge) {
+        for (let i = 0; i < 240; i++) {
+            await new Promise(r => setTimeout(r, 3000));
+            try {
+                const resp = await fetch('/learning/api/cases/{{ case.id }}/anim-status/');
+                const data = await resp.json();
+                const status = data.status || 'none';
+                if (status === 'done') { badge.textContent = ''; location.reload(); return; }
+                if (status === 'error') {
+                    badge.textContent = '';
+                    alert('生成失败: ' + (data.error || '请稍后查看站内通知'));
+                    return;
+                }
+                if (status === 'retrying') badge.textContent = '⏳ 生成中（重试）…';
+            } catch (e) { /* keep polling */ }
+        }
+        badge.textContent = '';
+        alert('生成超时——完成后站内通知会提醒你');
+    }
+</script>
+{% endif %}
 {% endblock %}

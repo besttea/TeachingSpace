@@ -161,6 +161,8 @@
 | T70 | 无工程案例资源 | 申报书批次③·D1：「虚拟仿真实验」的平台内现实形态缺失——工程背景/软件操作步骤/图纸/演示动画的实践资源单元 | P1 | ✅ 一期（案例资源 + 知识点绑定 + 师生界面）：`EngineeringCase` 模型（learning 0006：背景/步骤 JSON/图纸 JSON/动画 URL/知识点 M2M）；教师课程管理页「工程案例库」卡（添加/编辑/删除，JSON 步骤与图纸，绑定知识点）；学生课程页案例列表 + 案例详情页（已发布课程才可见，草稿 404）；聊天助手 `get_course_digest` 纳入案例清单；二期（AI 演示动画生成）待排期；8 个测试 |
 | T71 | 学习路径无图 | 申报书 P2·A2：学习路径为平铺列表，「量身定制学习路径」不够直观 | P2 | ✅ `training/path_layout.py` 分层 DAG 布局（前置在左、环安全、有界松弛）+ 学习路径卡升级为 **SVG 路径图**（节点按掌握度着色、点击跳转首个已发布单元、状态标注）；4 个测试 |
 | T72 | 练习无自适应推荐 | 申报书 P2·C1：练习列表不区分学生水平 | P2 | ✅ 学生薄弱知识点匹配的练习打「推荐」徽标 + 「只看推荐」筛选（?recommended=1，教师无此功能）；4 个测试 |
+| T73 | 知识点无行为统计 | 用户需求：知识点上应标注学习时长、点开次数、每次总时长、训练次数、训练成果，并建到数据库 | P0 | ✅ `KnowledgePointStats`（training 0003：学生×知识点，open_count/total_study_seconds/practice_count/practice_passed/last_activity）；三记录点（打开单元 +1 点开、心跳时长按章节知识点均摊、判分完成训练次数+1（通过时成果+1））全部 F() 原子累加；路径图节点显示「打开N · 秒数 · 练N(过N)」+ 悬停明细；9 个测试 |
+| T74 | 工程案例无 AI 演示动画 | 申报书 D1 二期：案例的虚拟仿真形态缺少动态演示 | P1 | ✅ `generate_case_animation_task`（Seedance 直出 / Manim 回退渲染 → `case.ai_animation_url` + 站内通知）；案例详情页（课程管理者）「AI 生成演示动画」按钮 + 轮询状态；越权 403 / 未配置 400；6 个测试 |
 | T49 | `test_cell_ai.py` / `training/tests.py` 3 个测试 | AI 端点测试 mock 了 Skill 却未 mock `is_configured`，无密钥环境（CI）必然失败 | P1 | ✅ 补 `is_configured` mock（与既有模式一致）；无密钥全量 538 测试验证通过 |
 | T50 | ClassLib 扫描链 | 土木课件（21 个 .ppt）对 AI 全链路不可见（扫描器只认 .ipynb） | P1 | ✅ 解析器 `parse_slides_txt` + `parse_material` 分发；`scripts/convert_classlib_ppts.ps1`（PowerPoint COM）转出 19 个 `.ppt.slides.txt` 伴侣文件；聊天工具/建课表单/接地链全部接入；正文回退匹配。`混凝土基本原理/3.ppt` 源文件损坏（HRESULT 0x80070570），待用户替换后重跑转换 |
 
@@ -397,6 +399,8 @@
 - 2026-12-03 ｜ 申报书批次②·数据支撑 ｜ **T68 班级学情 CSV 导出**（学员×掌握率/练习/考试/知识点状态，BOM Excel 友好，越权 403）；**T69 `export_teaching_data` 命令**（students/submissions/attempts 三 CSV，默认 SHA1 脱敏可关，教师不进学生行）；测试 7 个 ｜ 758 |
 - 2026-12-03 ｜ 申报书批次③·土木特色 ｜ **T70 工程案例库一期**（`EngineeringCase`（learning 0006）：背景/操作步骤 JSON/图纸 JSON/AI 动画 URL/知识点绑定；教师课程页「工程案例库」卡增删改；学生案例列表+详情页（草稿 404）；聊天助手 digest 纳入案例清单；测试 8 个） ｜ 766 |
 - 2026-12-03 ｜ 申报书批次④·体验增强 ｜ **T71 学习路径 SVG 图**（`training/path_layout.py` 分层 DAG 布局（前置在左/环安全）；路径卡升级为 SVG 图（掌握度着色、点击跳转单元））；**T72 自适应练习推荐**（薄弱知识点匹配徽标 + 「只看推荐」筛选）；测试 8 个 ｜ 774 |
+- 2026-12-03 ｜ 用户需求 ｜ **T73 知识点行为统计落库**（用户需求：知识点标注学习时长/点开次数/训练次数/训练成果并入库——`KnowledgePointStats`（training 0003，学生×知识点唯一）；三记录点：打开单元+1 点开、心跳时长按章节知识点均摊、判分完成训练+1（通过时成果+1），全 F() 原子；路径图节点显示统计行 + 悬停明细；9 个测试） ｜ 782 |
+- 2026-12-03 ｜ D1 二期 ｜ **T74 案例 AI 演示动画**（`generate_case_animation_task`：Seedance 直出/Manim 回退 → `case.ai_animation_url` + 站内通知；案例详情页课程管理者「AI 生成演示动画」按钮 + 轮询；测试 6 个） ｜ 788 |
 - 2026-12-02 ｜ 用户需求 ｜ **T61 题型与分值配置**（用户需求：考试应可输入题型及分数方便生成合适考题——`Exam.question_specs`（examination 0008）；创建/编辑表单 4 题型配置行（数量 0 = 不生成、全 0 = 自动配比）+ 生成弹窗预填可改（弹窗配置为准并持久化）；ExamSkill spec 模式跳过 planner 按配置逐题生成、分值服务端强制（提示词声明 + 落库覆盖）；归一化非法行静默剔除；10 个测试） ｜ 713 |
 - 2026-12-02 ｜ 用户反馈修复 ｜ **T62 设置页 API 密钥卡**（用户反馈：参数设置只有模型选择、没有 token 输入，上线后无法直接用——`apps/core/credentials_db.py`（env 优先、DB 兜底）；`ai_config.api_key/base_url`、豆包 token（cell_skills/learning 门槛）全部 DB 感知；设置页「API 密钥」卡仅管理员可见、密码框永不明文回显、留空保持不变、保存即生效；9 个测试） ｜ 722 |
 

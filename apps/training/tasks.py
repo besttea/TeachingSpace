@@ -20,7 +20,16 @@ def _grade(submission_id: int):
     submission = Submission.objects.filter(pk=submission_id).first()
     if submission is None:
         return None
-    return submission.grade()
+    result = submission.grade()
+    # 知识点训练统计（用户需求：训练次数/训练成果落库）——判分完成后
+    # 累计一次训练，通过时训练成果 +1
+    from .kp_stats import record_practice
+    kp_ids = list(submission.exercise.knowledge_points
+                  .values_list('id', flat=True))
+    if kp_ids:
+        record_practice(submission.student, kp_ids,
+                        passed=submission.status == 'passed')
+    return result
 
 
 if CELERY_AVAILABLE:

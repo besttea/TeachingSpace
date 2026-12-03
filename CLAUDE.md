@@ -444,6 +444,7 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
 - `Hint`: Progressive hints
 - `Submission`: Student code submissions
 - `HintUsage`: Track hint views
+- `KnowledgePointStats`（T73）：学生×知识点行为统计（打开次数/学习时长/训练次数/训练成果，F() 原子累加）——记录点：打开课程单元（kp_stats.record_open）、学习心跳（record_study_time 按章节知识点均摊）、判分完成（record_practice）；路径图节点展示统计行
 
 ### Examination App (✅ Implemented)
 - `Exam`: Timed assessments

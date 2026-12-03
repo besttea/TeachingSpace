@@ -177,6 +177,12 @@ class CourseDetailView(DetailView):
                     node['url'] = (reverse('learning:lesson-detail',
                                            args=[lesson.id])
                                    if lesson else None)
+                # 知识点行为统计（打开次数/学习时长/训练次数/训练成果）
+                from apps.training.kp_stats import stats_map
+                stats = stats_map(user, [r['kp'].id for r in path_rows])
+                for node in graph['nodes']:
+                    if node.get('kind') == 'kp':
+                        node['stats'] = stats.get(node['kp'].id)
                 context['path_graph'] = graph
 
             # 工程案例库（申报书批次③·D1，已发布课程对所有人可见）
@@ -264,6 +270,18 @@ class LessonDetailView(LoginRequiredMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        # 知识点「点开次数」统计（用户需求，落库）：已选课学生打开单元时
+        # 其章节下每个知识点 +1；教师/未选课不计。
+        user = self.request.user
+        if (user.is_authenticated and user.user_type == 'student'
+                and Enrollment.objects.filter(
+                    student=user, course=self.object.chapter.course,
+                    is_active=True).exists()):
+            from apps.training.kp_stats import record_open
+            kp_ids = list(self.object.chapter.knowledge_points
+                          .values_list('id', flat=True))
+            if kp_ids:
+                record_open(user, kp_ids)
 
         # Get all cells for this lesson
         context['cells'] = self.object.cells.all().order_by('order')
@@ -1351,6 +1369,14 @@ def lesson_heartbeat(request, pk):
         enrollment=enrollment, lesson=lesson)
     progress.add_time(seconds)
     progress.refresh_from_db()  # add_time uses F() — instance value is stale
+
+    # 知识点学习时长（用户需求：知识点标注学习时长，落库）——
+    # 时长按章节知识点数均摊
+    from apps.training.kp_stats import record_study_time
+    kp_ids = list(lesson.chapter.knowledge_points.values_list('id', flat=True))
+    if kp_ids:
+        record_study_time(request.user, kp_ids, seconds)
+
     return JsonResponse({'success': True, 'time_spent_seconds': progress.time_spent_seconds})
 
 
@@ -1974,3 +2000,49 @@ class EngineeringCaseDetailView(LoginRequiredMixin, DetailView):
         if user.is_staff:
             return qs
         return qs.filter(course__is_published=True)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        context['can_manage'] = (
+            user.is_authenticated and
+            (user == self.object.course.instructor or user.is_staff))
+        return context
+
+
+@login_required
+@require_http_methods(["POST"])
+def case_ai_animation(request, pk):
+    """AI 生成工程案例演示动画（申报书 D1 二期）：异步任务 + 轮询。"""
+    case = get_object_or_404(EngineeringCase, pk=pk)
+    if not (request.user == case.course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+
+    from apps.ai_agents.ai_config import is_configured, video_token
+    if not is_configured() and not video_token():
+        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+
+    try:
+        topic = (json.loads(request.body or '{}').get('topic') or '').strip()
+    except ValueError:
+        topic = ''
+    if not topic:
+        topic = f'{case.title}：{case.description}'[:100]
+
+    from celery import current_app
+    from .tasks import case_anim_status, generate_case_animation_task
+
+    generate_case_animation_task.delay(case.id, topic)
+    if current_app.conf.task_always_eager:
+        return JsonResponse({'success': True, 'queued': False,
+                             'status': case_anim_status(case.id)})
+    return JsonResponse({'success': True, 'queued': True})
+
+
+@login_required
+def case_anim_status_view(request, pk):
+    case = get_object_or_404(EngineeringCase, pk=pk)
+    if not (request.user == case.course.instructor or request.user.is_staff):
+        return JsonResponse({'error': 'Permission denied'}, status=403)
+    from .tasks import case_anim_status
+    return JsonResponse(case_anim_status(case.id))

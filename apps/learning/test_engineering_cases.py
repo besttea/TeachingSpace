@@ -3,6 +3,7 @@ with ownership gates, student visibility (published courses only), course
 page cards, and chat-assistant digest inclusion."""
 
 import json
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -139,3 +140,76 @@ class CaseVisibilityTests(CaseSetup):
         result = get_course_digest('案例课')
         self.assertIn('工程案例', result['digest'])
         self.assertIn('单层厂房排架设计', result['digest'])
+
+
+class CaseAnimationTests(CaseSetup):
+    """D1 二期：案例 AI 演示动画生成（异步任务 + 轮询 + 通知）。"""
+
+    def _post_anim(self):
+        return self.client.post(
+            reverse('learning:case-ai-animation', args=[self.case_id]),
+            data=json.dumps({}), content_type='application/json')
+
+    def setUp(self):
+        super().setUp()
+        self.case_id = self._create_case().id
+        self.client.force_login(self.instructor)
+
+    def test_endpoint_permissions(self):
+        self.client.force_login(self.student)
+        response = self._post_anim()
+        self.assertEqual(response.status_code, 403)
+
+    def test_unconfigured_rejected(self):
+        with mock.patch('apps.ai_agents.ai_config.is_configured',
+                        return_value=False), \
+             mock.patch('apps.ai_agents.ai_config.video_token',
+                        return_value=''):
+            response = self._post_anim()
+        self.assertEqual(response.status_code, 400)
+
+    def test_task_seedance_saves_url_and_notifies(self):
+        from apps.learning.tasks import generate_case_animation_task
+        from apps.accounts.models import Notification
+        with mock.patch('apps.ai_agents.skills.VideoSkill') as skill_cls:
+            skill_cls.return_value.run.return_value = {
+                'backend': 'doubao_seedance', 'success': True,
+                'url': '/media/videos/ai/case.mp4',
+            }
+            generate_case_animation_task.delay(self.case_id, '演示')
+        case = EngineeringCase.objects.get(pk=self.case_id)
+        self.assertEqual(case.ai_animation_url, '/media/videos/ai/case.mp4')
+        self.assertIn('演示动画',
+                      Notification.objects.filter(
+                          user=self.instructor)
+                      .values_list('message', flat=True).first() or '')
+
+    def test_task_manim_fallback(self):
+        from apps.learning.tasks import generate_case_animation_task
+        with mock.patch('apps.ai_agents.skills.VideoSkill') as skill_cls, \
+             mock.patch('apps.video_generator.manim_engine.render_script') as render:
+            skill_cls.return_value.run.return_value = {
+                'backend': 'manim', 'script': 'from manim import *',
+            }
+            render.return_value = {
+                'success': True, 'video_path': 'media/videos/manim/case.mp4',
+                'duration_ms': 1000,
+            }
+            with self.settings(MEDIA_ROOT='media', MEDIA_URL='/media/'):
+                generate_case_animation_task.delay(self.case_id, '演示')
+        case = EngineeringCase.objects.get(pk=self.case_id)
+        self.assertEqual(case.ai_animation_url,
+                         '/media/videos/manim/case.mp4')
+
+    def test_task_failure_publishes_error(self):
+        from apps.learning.tasks import (
+            case_anim_status, generate_case_animation_task)
+        with mock.patch('apps.ai_agents.skills.VideoSkill') as skill_cls:
+            skill_cls.return_value.run.side_effect = RuntimeError('boom')
+            generate_case_animation_task.delay(self.case_id, '演示')
+        self.assertEqual(case_anim_status(self.case_id)['status'], 'error')
+
+    def test_detail_page_shows_generate_button_for_manager(self):
+        response = self.client.get(reverse(
+            'learning:case-detail', args=[self.case_id]))
+        self.assertContains(response, 'AI 生成演示动画')

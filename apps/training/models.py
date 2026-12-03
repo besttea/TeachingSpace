@@ -219,3 +219,32 @@ class HintUsage(models.Model):
 
     def __str__(self):
         return f"{self.student.username} viewed hint for {self.hint.exercise.title}"
+
+
+class KnowledgePointStats(models.Model):
+    """知识点级学习行为统计（用户需求 2026-12-03：知识点上标注学习时长、
+    点开次数、每次总时长、训练次数、训练成果——落库持久化）。
+
+    由 kp_stats.py 的三个记录点维护（打开课程单元 / 学习心跳 / 练习判分），
+    全部 F() 原子累加，展示在路径图节点与掌握度列表。"""
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='kp_stats')
+    knowledge_point = models.ForeignKey(
+        KnowledgePoint, on_delete=models.CASCADE,
+        related_name='student_stats')
+    open_count = models.IntegerField(default=0, verbose_name="点开次数")
+    total_study_seconds = models.IntegerField(
+        default=0, verbose_name="累计学习时长（秒）")
+    practice_count = models.IntegerField(default=0, verbose_name="训练次数")
+    practice_passed = models.IntegerField(default=0, verbose_name="训练通过次数")
+    last_activity_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="最近活动时间")
+
+    class Meta:
+        db_table = 'knowledge_point_stats'
+        unique_together = ['student', 'knowledge_point']
+        ordering = ['-last_activity_at']
+
+    def __str__(self):
+        return f'{self.student.username} @ {self.knowledge_point.title}'
