@@ -465,31 +465,51 @@
     <div class="card mb-4">
         <div class="card-header bg-light">
             <i class="bi bi-signpost-split"></i> 知识点学习路径
+            <span class="small text-muted ms-2">左 → 右为先修关系；点击节点跳转课程单元</span>
         </div>
         <div class="card-body py-2">
             {% if kp_path_has_blocked %}
             <div class="small text-danger mb-2">红色前置 = 尚未掌握，建议先学会再进入后续知识点。</div>
             {% endif %}
-            <ul class="list-group">
-                {% for row in kp_path %}
-                <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                    <div>
-                        <strong>{{ row.kp.title }}</strong>
-                        {% if row.prereqs %}
-                        <span class="small text-muted ms-2">
-                            前置：
-                            {% for p in row.prereqs %}
-                            <span class="badge {% if p in row.unmet %}bg-danger{% else %}bg-success{% endif %}">{{ p.title }}</span>
-                            {% endfor %}
-                        </span>
+            <div class="table-responsive">
+                <svg viewBox="0 0 {{ path_graph.width }} {{ path_graph.height }}"
+                     style="max-width: 100%; min-height: {{ path_graph.height }}px;">
+                    <defs>
+                        <marker id="arrowhead" markerWidth="8" markerHeight="8"
+                                refX="8" refY="4" orient="auto">
+                            <path d="M0,0 L8,4 L0,8 Z" fill="#9aa4af"/>
+                        </marker>
+                    </defs>
+                    {% for from_node, to_node in path_graph.edges %}
+                    <line x1="{{ from_node.x }}" y1="{{ from_node.y }}"
+                          x2="{{ to_node.x }}" y2="{{ to_node.y }}"
+                          stroke="#9aa4af" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+                    {% endfor %}
+                    {% for node in path_graph.nodes %}
+                    <g>
+                        {% if node.url %}
+                        <a href="{{ node.url }}">
+                            <rect x="{{ node.x|add:-70 }}" y="{{ node.y|add:-14 }}"
+                                  width="140" height="28" rx="14"
+                                  fill="{% if node.state == '已掌握' %}#d1e7dd{% elif node.state == '学习中' %}#fff3cd{% else %}#e9ecef{% endif %}"
+                                  stroke="{% if node.state == '已掌握' %}#198754{% elif node.state == '学习中' %}#997404{% else %}#6c757d{% endif %}"/>
+                            <text x="{{ node.x }}" y="{{ node.y|add:4 }}" text-anchor="middle"
+                                  font-size="12" fill="#212529">{{ node.kp.title|truncatechars:16 }}</text>
+                        </a>
+                        {% else %}
+                        <rect x="{{ node.x|add:-70 }}" y="{{ node.y|add:-14 }}"
+                              width="140" height="28" rx="14" fill="#e9ecef" stroke="#6c757d"/>
+                        <text x="{{ node.x }}" y="{{ node.y|add:4 }}" text-anchor="middle"
+                              font-size="12" fill="#212529">{{ node.kp.title|truncatechars:16 }}</text>
                         {% endif %}
-                    </div>
-                    <span class="badge {% if row.state == '已掌握' %}bg-success{% elif row.state == '学习中' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
-                        {{ row.state }}
-                    </span>
-                </li>
-                {% endfor %}
-            </ul>
+                        <text x="{{ node.x }}" y="{{ node.y|add:24 }}" text-anchor="middle"
+                              font-size="10" fill="{% if node.state == '已掌握' %}#198754{% elif node.state == '学习中' %}#997404{% else %}#6c757d{% endif %}">
+                            {{ node.state }}
+                        </text>
+                    </g>
+                    {% endfor %}
+                </svg>
+            </div>
         </div>
     </div>
     {% endif %}

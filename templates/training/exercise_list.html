@@ -63,6 +63,18 @@
                         <i class="bi bi-search"></i>
                     </button>
                 </div>
+                {% if user.is_authenticated and user.user_type == 'student' and weak_kp_ids %}
+                <div class="col-12">
+                    <div class="form-check form-check-inline">
+                        <input type="checkbox" class="form-check-input" name="recommended" value="1"
+                               id="recommendedCheck" {% if recommended_only %}checked{% endif %}
+                               onchange="this.form.submit()">
+                        <label class="form-check-label small" for="recommendedCheck">
+                            <i class="bi bi-lightbulb"></i> 只看推荐（匹配你的薄弱知识点）
+                        </label>
+                    </div>
+                </div>
+                {% endif %}
             </form>
         </div>
     </div>
@@ -123,6 +135,11 @@
                         {% if user.is_authenticated and exercise.id in completed_exercises %}
                         <span class="badge bg-success">
                             <i class="bi bi-check-circle-fill"></i> Completed
+                        </span>
+                        {% endif %}
+                        {% if exercise.id in recommended_exercise_ids %}
+                        <span class="badge bg-info text-dark" title="匹配你的薄弱知识点——建议优先练习">
+                            <i class="bi bi-lightbulb"></i> 推荐
                         </span>
                         {% endif %}
                     </div>

@@ -32,7 +32,8 @@ class ExerciseListView(LoginRequiredMixin, ListView):
     paginate_by = 12
 
     def get_queryset(self):
-        queryset = Exercise.objects.all().select_related('course')
+        queryset = Exercise.objects.all().select_related('course').prefetch_related(
+            'knowledge_points')
 
         # Filter by difficulty
         difficulty = self.request.GET.get('difficulty')
@@ -53,6 +54,22 @@ class ExerciseListView(LoginRequiredMixin, ListView):
         search = self.request.GET.get('search')
         if search:
             queryset = queryset.filter(title__icontains=search)
+
+        # C1 自适应推荐：学生的薄弱知识点集合（一次计算，筛选与徽标共用）
+        self._weak_kp_ids = set()
+        user = self.request.user
+        if user.is_authenticated and user.user_type == 'student':
+            from apps.learning.models import Enrollment
+            from .mastery import kp_mastery
+            for enrollment in Enrollment.objects.filter(
+                    student=user, is_active=True).select_related('course'):
+                for row in kp_mastery(user, enrollment.course):
+                    if row['state'] != '已掌握':
+                        self._weak_kp_ids.add(row['kp'].id)
+            if self.request.GET.get('recommended') == '1' and \
+                    self._weak_kp_ids:
+                queryset = queryset.filter(
+                    knowledge_points__in=self._weak_kp_ids).distinct()
 
         # Meaningful progression: beginner → intermediate → advanced
         # (plain order_by('difficulty') would sort alphabetically)
@@ -86,6 +103,18 @@ class ExerciseListView(LoginRequiredMixin, ListView):
         context['filter_courses'] = (
             Course.objects.filter(exercises__isnull=False)
             .distinct().order_by('title'))
+
+        # C1 自适应练习推荐（申报书 P2）：薄弱知识点匹配的练习打「推荐」
+        # 徽标，?recommended=1 只看推荐（集合在 get_queryset 已计算）
+        weak_kp_ids = getattr(self, '_weak_kp_ids', set())
+        context['weak_kp_ids'] = weak_kp_ids
+        recommended_ids = []
+        for exercise in context['exercises']:
+            if weak_kp_ids & set(
+                    exercise.knowledge_points.values_list('id', flat=True)):
+                recommended_ids.append(exercise.id)
+        context['recommended_exercise_ids'] = recommended_ids
+        context['recommended_only'] = self.request.GET.get('recommended') == '1'
 
         # Add user's completion status if authenticated
         if self.request.user.is_authenticated:
