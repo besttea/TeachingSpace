@@ -24,6 +24,9 @@ ENDPOINT_DEFAULTS: dict[str, tuple[int, int]] = {
     # ---- platform resources (protection first) ----
     'exercise_submit': (10, 60),
     'kernel_execute': (60, 300),
+    # ---- login brute-force protection (per username+IP; consumed by
+    # accounts._login_limited — 评审 P0-1 接入设置页可调) ----
+    'login_attempt': (5, 900),
     # ---- AI generation (own-token usage; cost bounded by the daily limit) ----
     'exercise_ai_draft': (200, 3600),
     'exercise_ai_modify': (200, 3600),

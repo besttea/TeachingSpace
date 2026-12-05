@@ -360,7 +360,8 @@ BaseAgent（薄适配层，API 不变 + role 参数）
   `AI_COST_LIMIT_DAILY`（BaseAgent 层）兜底。
 - 优先级：**设置页 DB 覆盖（`PlatformSetting` 键 `rate:<prefix>`，值
   `{"limit", "window_seconds"}`）> 装饰器显式参数 > 注册表默认 > 兜底 20/h**。设置页
-  「全局参数 → 请求限流」列出**全部** 17 个端点（次数 + 窗口秒），双空输入 = 删除覆盖回退默认
+  「全局参数 → 请求限流」列出**全部** 21 个端点（次数 + 窗口秒；含 `course_ai_description`/`course_ai_cover`/
+  `cell_ai_manim`/`cell_manim_render`），双空输入 = 删除覆盖回退默认
   （旧版把空输入存成 limit=1，2026-12-03 修复），修改立即生效（缓存键
   `rate:<prefix>:<user_id>`，窗口 TTL）。
 - 计数按端点独立：逐单元格生成（cell_ai_*）与整单元生成（lesson_ai_generate）互不占用。
@@ -431,6 +432,13 @@ VideoAgent.generate_video_script()  # AI 生成脚本（围栏正则提取,不�
 
 渲染是重操作，始终在子进程进行并强制超时；输出 mp4 按 `场景名_时间戳` 归档。校验失败**直接拒绝渲染**并保留脚本供人工审查。
 
+**Manim 动画单元格（2026-12-03，用户指示「自定义场景 AI 生成程序 / 自定义贴入程序」）**：新单元格类型 `manim`（`Cell.CELL_TYPES` + `apps/learning/cell_handlers/manim_cell.py`，data = `script`/`prompt`/`url`/`caption`）。工作流：
+
+- **自写/粘贴程序**：编辑面板 CodeMirror 直接编辑 `cellData.script`（`x-codemirror` 指令已通用化——把编辑内容写回**表达式命名的属性**，而非硬编码 `cellData.source`；这是 2026-12-04 修复「程序编辑丢失」的根因点）；
+- **AI 生成/修改程序**（`cell-ai-manim` 端点）：`VideoSkill.generate_script(instruction, existing)`——`existing` 为空按描述生成新脚本；非空按指令修改返回完整新脚本；校验器 + 修复循环沿用；
+- **渲染**（`cell-manim-render` / `cell-manim-status`）：服务端先验脚本 → `render_cell_manim_task`（本地 Manim + FFmpeg，**不消耗 AI 密钥**）→ 回填 `cell.data.url` + Video 记录 + 站内通知；编辑器面板/视图模式/学生页三处播放；
+- 指令文本 `cellData.prompt` 随单元格保存（生成后可继续改文本再生成——修订路径）。
+
 ### 6.7 Jupyter 内核会话（学习课堂）
 
 学习课堂的代码单元格运行在**真实 ipykernel 会话**上（`apps/learning/jupyter_kernel.py`）：
@@ -478,6 +486,25 @@ VideoAgent.generate_video_script()  # AI 生成脚本（围栏正则提取,不�
 - 无 AI 密钥时自动回退手动流程（创建空课程 + 提示）；
 - 生成调用经过 `BaseAgent` 统一管道（成本记录/日限额/缓存）；
 - 新增 AI 能力遵循同样模式：Agent 类 + 视图内懒导入 + 无密钥降级 + mock 测试（参见 `apps/learning/tests.py::AICourseDesignFlowTests`）。
+
+### 6.8.1 笔记本编辑器进阶（2026-12-03/04：拆分合并 / 指令式单元格 AI / 课程设置 AI）
+
+**单元格拆分与合并**（用户指示）：
+
+- 合并 `POST /learning/api/cells/merge/`（`cell_ids` ≥2、同单元、**相邻**）：文本+文本 → Markdown 拼接；代码+代码 → 源码拼接（输出重置）；混合 → 文本单元格（代码包入 ```python 围栏）；图片/视频拒绝；首格保留其余删除、顺序重编号（先删后降序/升序更新避免唯一约束碰撞）、合并前存版本快照；
+- 拆分 `POST /learning/api/cells/<pk>/split/`（`position` 字符位，回退到行边界）：左半留在原格、右半成新格（后继顺移）；两侧必须都有内容；代码格输出重置；原内容入版本历史；
+- 前端：工具栏「合并」复选框 + 浮动合并条；编辑面板「光标处拆分」（CodeMirror 视图实例挂 `el._cmView` 供读取光标）。
+
+**指令式单元格 AI**（用户反馈「生成内容偏离小节内容」）：文本/代码单元格的 AI 输入框语义从「主题」变为「**指令**」：
+
+- 端点 `cell-ai-text` / `cell-ai-code`：`instruction`（兼容旧 `topic` 字段）+ `current`（编辑器未保存内容，优先于 DB）；有内容 → `TextSkill.revise` / `CodeSkill.revise`（返回**完整**更新后内容，非补丁）；空单元格 → `run`（按指令围绕小节主题新写）；空指令 → 400；
+- 小节上下文 `_cell_ai_context(cell)`：课程/章节/小节标题 + **前面单元格内容**（最近 4 个 ≤1500 字符，要求连贯不重复）+ 素材接地（`course_source` 选源，`find_related_sections` 支持 `upload:` 上传素材）。
+
+**课程设置（简介与封面）+ AI 辅助**（用户指示）：
+
+- 编辑 `POST /learning/instructor/course/<slug>/edit/`（multipart）：标题/难度/预计学时/简介/封面（≤5MB、可移除）；仅课程教师/管理员；保存即失效课程列表缓存；
+- AI 生成简介 `…/ai-description/`：`CourseSkill.describe()` 基于课程**真实结构**（`_course_meta_context` 章节+单元摘要）+ 素材接地 + 可选教师指令——提示词要求只反映结构内内容、不得虚构；
+- AI 生成封面 `…/ai-cover/`：复用 `ImageSkill`（Seedream 直出 / Manim 静帧回退），生成图复制进 `course_thumbnails/` 并直接设为封面；仅需文本密钥或 `doubao_pic` 其一。
 
 ### 6.9 v3 功能模块（学生闭环 / 教师工具链，2026-12 全部收口）
 
@@ -532,7 +559,8 @@ v3（OPTIMIZATION_PLAN T33-T51）新增的独立模块，均遵循「纯查询�
 ## 8. 测试
 
 ```bash
-python -m pytest                    # 全量（69 个，约 35 秒,含一次真实 Manim 渲染）
+python -m pytest -q -m "not slow"   # 全量快速测试（861 个，无密钥/无外部服务）
+python -m pytest                    # 含 slow 套件（真实 Manim 渲染，约数分钟）
 python -m pytest apps/chat          # 单 app
 python manage.py test apps.chat --settings=config.settings.development  # 备选通道
 ```
@@ -553,12 +581,21 @@ python manage.py test apps.chat --settings=config.settings.development  # 备选
 3. **配置**：`.env` 按第 5 节全表填写；production 强制要求真实 `SECRET_KEY`。
 4. **入口**：`wsgi/asgi` 默认指向 `config.settings.production`；启动前自动创建 `logs/`。
 5. **静态文件**：WhiteNoise（CompressedManifestStaticFilesStorage）——`collectstatic` 后由 WSGI 直接服务。
-6. **Worker**：`celery -A config worker -l info`（supervisor/systemd 托管）。
+6. **Worker**：`celery -A config worker -l info`（supervisor/systemd 托管）——**任务发现在主进程 `worker_init`**（评审 P1-6：此前延迟到 worker_process_init 使主进程注册表为空，生产 worker 丢弃全部任务；`config/celery.py::_autodiscover` 按 INSTALLED_APPS 显式发现，幂等）。
 7. **上线检查清单**：
    - [ ] `SECRET_KEY` 为真实随机值，`.env` 未入库
    - [ ] `DEBUG=False`、`ALLOWED_HOSTS` 不含 `*`
    - [ ] 沙箱：生产建议 `CODE_EXECUTION_BACKEND=docker` 且镜像已构建
    - [ ] 每日 AI 成本上限按预算设置（`AI_COST_LIMIT_DAILY`）
+
+### 9.1 LAN（校园网 http）部署要点（2026-12 安全评审整改）
+
+- **入口文件已入库**（评审 P1-5）：`config/settings/lan.py`（ALLOWED_HOSTS、过渡期 http、Redis 缓存——Redis 已部署，旧注释「未部署 Redis」已修正）、`config/urls_lan.py`（/media/、/static/ 静态挂载）、`scripts/deploy-lan.sh`（`--dry-run`、DB 自动备份、逐页健康检查、失败自动回滚）。服务器上的旧副本应以仓库为准并删除。
+- **P0-2 明文传输（待运维）**：前置 nginx + 内部 CA/自签证书，并切回 production 的 `SECURE_SSL_REDIRECT`/HSTS/Secure Cookie（删除 lan.py 中「过渡期 http」段）；过渡期至少把防火墙从 10.0.0.0/8 收窄到实际办公网段。
+- **P0-3 media 无鉴权（部分缓解）**：上传文件名已带 `secrets.token_hex` 随机分量（`material_import.save_upload`），路径不可猜；长期方案 nginx `internal` + X-Accel-Redirect，Django 侧登录校验。
+- **P0-4 密钥副本（服务器运维）**：`.env.bak-*` 移入 `backups/` 并 `chmod 600`（或删除）；`.env` 权限 600；`SECRET_KEY` 泄露 = 会话可伪造。
+- **P0-1 建议**：把 admin 账号口令换成高熵随机密码；如需收紧入口，可改 `urls.py` 的 admin 路径（改后同步登录提示与文档）。
+- 服务重启依赖本机 sudo NOPASSWD（systemctl 单元名见 `deploy-lan.sh` 头部变量）；换机器部署时写入服务器文档。
    - [ ] `manage.py check --deploy` 无高危项；Sentry DSN（可选）
    - [ ] 备份：SQLite 文件或 PostgreSQL 定期备份 + `media/`（证书与视频）
 

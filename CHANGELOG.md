@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.6] - 2026-12-02
 
+### Fixed (安全评审整改批次 — P0/P1/P2，按建议顺序执行)
+- **P1-6 Celery 任务发现（生产丢任务根因）**：发现延迟到 `worker_process_init` 使主进程注册表为空，生产 worker 把全部任务当 unregistered 丢弃——改为 `worker_init`（主进程）+ 子进程幂等兜底，并按 INSTALLED_APPS **显式强制发现**（Celery 惰性 fixup 的 `import_modules` 信号在 worker_init 之前就已触发，接上去永远不会执行）；12 个项目任务已验证入主进程注册表
+- **P0-1 登录限流接入注册表**：登录限流本就存在（用户名+IP、5 次、15 分钟，T4 有测试）——评审误判；本次把它接入 `ENDPOINT_DEFAULTS['login_attempt']`，参数设置页限流卡可覆盖（含窗口），锁定提示随生效窗口动态显示
+- **P1-8 测试环境隔离**：新增 `config/settings/test.py`——Celery eager、LocMemCache、独立 test.sqlite3、临时 media/static；固定命令 `DJANGO_SETTINGS_MODULE=config.settings.test python -m pytest -q -m "not slow"`，不再受 .env 影响
+- **P2-11 统一「AI 服务未配置」**：19 处收敛到 `apps/core/ai_errors.py`——文案指明「参数设置 → 我的 API 密钥」+「平台不代付」，响应带 `action` 字段供前端跳转
+- **P2-12 GET 编辑 URL 302**：`instructor/course/<slug>/edit/` 的裸 GET 改为 302 回课程管理页（原为 405）
+- **P0-3 上传文件名随机化**：`save_upload` 加 `secrets.token_hex(8)` 分量（media 无鉴权静态提供的过渡缓解；长期 nginx X-Accel 已写入部署文档）
+- **P1-7 manim pin 对齐**：`requirements.txt` 0.19.1 → **0.22.1**（服务器实际版本），本地升级并跑通 slow 真实渲染套件
+- **P1-5/P1-9/P1-10 LAN 部署文件入库**：`config/settings/lan.py`（Redis 缓存、过渡期 http 段、过期注释修正）+ `config/urls_lan.py`（media 静态挂载 + 安全说明）+ `scripts/deploy-lan.sh`（--dry-run、DB 自动备份保留 5 份、逐页健康检查、失败自动回滚数据库与代码）
+- **P2-14 验收**：load_sample_exercises（12 题）/ load_sample_exams（7 卷 55 题）已装载；工程软件及应用大纲 docx 走上传向导 → 7 章骨架自动建成（验收后已清理）
+- 文档：DEVELOPER_MANUAL 部署节新增 9.1 LAN 部署要点（P0-2 TLS/防火墙、P0-3 nginx 方案、P0-4 密钥处置、P0-1 admin 口令与路径建议）
+- 测试新增 5 个：登录限流 DB 覆盖、Celery 主进程注册表+幂等、AI 未配置 action 字段、GET 编辑 302；快速测试 861 → 866
+
 ### Fixed (Manim 单元格：程序编辑丢失 + 指令文本被清 — 用户反馈「生成完，原来的文本给清了」)
 - **根因 1（程序编辑丢失）**：`x-codemirror` 指令把编辑内容硬编码写回 `cellData.source`——Manim 单元格绑定的是 `cellData.script`，在 CodeMirror 里粘贴/修改的程序从未进入数据，保存即丢、AI 也拿不到「已有程序」做修改。**修复**：指令改为把内容写回**表达式命名的那个属性**（`cellData.source`/`cellData.script` 通用），代码单元格行为不变
 - **根因 2（指令文本被清）**：AI 描述文本是纯 UI 状态，保存/刷新即丢失。**修复**：指令文本绑定 `cellData.prompt`（ManimCellHandler/新建默认/类型转换默认同步补齐），随单元格保存——生成后可继续修改文本、再次点「AI 生成程序」即按新文本**修改现有程序**（`generate_script(existing=…)` 修订路径）

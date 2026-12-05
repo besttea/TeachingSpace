@@ -118,6 +118,15 @@ class CourseEditTests(TestCase):
         self.assertContains(response, 'name="description"')
         self.assertContains(response, "保存课程设置")
 
+    def test_get_edit_url_redirects_to_manage(self):
+        """评审 P2-12：手敲/收藏的编辑 URL 不再返回裸 405。"""
+        response = self.client.get(
+            reverse("learning:instructor-course-edit",
+                    args=[self.course.slug]))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("instructor/course/edit-course/",
+                      response["Location"])
+
     def test_course_list_shows_description_and_thumbnail(self):
         self.course.is_published = True
         self.course.description = "面向土木工程学生的结构设计软件课程"

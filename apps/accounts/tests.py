@@ -97,6 +97,22 @@ class LoginRateLimitTests(TestCase):
         # still 4 more failures before lockout (counter was reset)
         self.assertNotContains(response, '尝试次数过多')
 
+    def test_db_override_tunes_login_limit(self):
+        """评审 P0-1：登录限流接入 rate 注册表，设置页可覆盖。"""
+        from django.core.cache import cache
+        from apps.core.settings_db import set_platform_setting
+        from apps.core.rate_limit import ENDPOINT_DEFAULTS
+        cache.clear()
+        self.assertEqual(ENDPOINT_DEFAULTS['login_attempt'], (5, 900))
+        set_platform_setting('rate:login_attempt',
+                             {'limit': 2, 'window_seconds': 300})
+        for _ in range(2):
+            self._post_login('wrong-password')
+        response = self._post_login('StrongPass123!')
+        self.assertContains(response, '尝试次数过多')
+        self.assertContains(response, '5 分钟')  # 生效窗口取自覆盖值
+        cache.clear()
+
 
 class RateLimitDecoratorTests(SimpleTestCase):
     """T5: per-user rate limiting (cache-backed window)."""

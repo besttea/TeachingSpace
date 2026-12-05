@@ -20,6 +20,7 @@ from .models import (
 from .cell_handlers import get_handler
 from apps.core.rate_limit import rate_limit
 from apps.core.cache_utils import bump_content_version
+from apps.core.ai_errors import AI_UNCONFIGURED_MESSAGE, ai_unconfigured_error
 
 logger = logging.getLogger(__name__)
 
@@ -554,7 +555,7 @@ def instructor_course_create(request):
             from apps.ai_agents.ai_config import is_configured
             if not is_configured():
                 messages.warning(
-                    request, 'AI 服务未配置（缺少 API 密钥），已按手动流程创建空课程；'
+                    request, AI_UNCONFIGURED_MESSAGE + '，已按手动流程创建空课程；'
                              '配置后可在课程详情页添加章节/课程单元')
                 return redirect('learning:instructor-course-manage', slug=course.slug)
 
@@ -586,11 +587,16 @@ def instructor_course_create(request):
 
 
 @login_required
-@require_http_methods(["POST"])
 def instructor_course_edit(request, slug):
     """Edit course metadata (title/description/difficulty/duration) and the
     cover image — the in-platform course editor (简介与封面), displayed on
-    the course browsing page and the course detail page."""
+    the course browsing page and the course detail page.
+
+    POST-only form; a bare GET (hand-typed or bookmarked URL) redirects to
+    the manage page instead of a raw 405 (评审 P2-12).
+    """
+    if request.method == 'GET':
+        return redirect('learning:instructor-course-manage', slug=slug)
     course = get_object_or_404(Course, slug=slug)
     if not (request.user == course.instructor or request.user.is_staff):
         return JsonResponse({'error': 'Permission denied'}, status=403)
@@ -651,7 +657,7 @@ def instructor_course_ai_description(request, slug):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
     try:
         data = json.loads(request.body or '{}')
         instruction = (data.get('instruction') or '').strip()
@@ -686,7 +692,7 @@ def instructor_course_ai_cover(request, slug):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     from apps.ai_agents.ai_config import image_token, is_configured
     if not is_configured() and not image_token():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
     try:
         data = json.loads(request.body or '{}')
         instruction = (data.get('instruction') or '').strip()
@@ -782,7 +788,7 @@ def course_design_retry(request, pk):
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     try:
         chapter_count = int(request.POST.get('chapter_count', 3))
@@ -849,7 +855,7 @@ def instructor_lesson_generate(request, pk):
 
         from apps.ai_agents.ai_config import is_configured
         if not is_configured():
-            return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+            return ai_unconfigured_error(status=400)
 
         # Async via Celery when a broker is configured; inline otherwise
         # (dev eager mode). The frontend polls lesson-gen-status while queued.
@@ -899,7 +905,7 @@ def instructor_chapter_ai_plan(request, pk):
 
         from apps.ai_agents.ai_config import is_configured
         if not is_configured():
-            return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+            return ai_unconfigured_error(status=400)
 
         from apps.ai_agents.course_design_agent import CourseDesignAgent
         from apps.chat.notebook_tools import course_source, find_related_sections
@@ -1877,7 +1883,7 @@ def course_kp_extract(request, pk):
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     from celery import current_app
     from .tasks import extract_knowledge_points_task
@@ -2028,7 +2034,7 @@ def course_prereq_suggest(request, pk):
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     from celery import current_app
     from .tasks import prereq_status, suggest_prereqs_task
@@ -2089,7 +2095,7 @@ def _cell_ai_guard(request, cell):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
     return None
 
 
@@ -2103,7 +2109,7 @@ def _cell_image_ai_guard(request, cell):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     from apps.ai_agents.ai_config import image_token, is_configured
     if not is_configured() and not image_token():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
     return None
 
 
@@ -2118,7 +2124,7 @@ def _cell_video_ai_guard(request, cell):
         return JsonResponse({'error': 'Permission denied'}, status=403)
     from apps.ai_agents.ai_config import is_configured, video_token
     if not is_configured() and not video_token():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
     return None
 
 
@@ -2571,7 +2577,7 @@ def case_ai_animation(request, pk):
 
     from apps.ai_agents.ai_config import is_configured, video_token
     if not is_configured() and not video_token():
-        return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     try:
         topic = (json.loads(request.body or '{}').get('topic') or '').strip()

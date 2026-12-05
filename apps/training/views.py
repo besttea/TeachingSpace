@@ -11,6 +11,7 @@ from .models import Exercise, Hint, Submission, HintUsage
 from apps.accounts.models import StudentProfile
 from apps.learning.models import Course, Enrollment
 from apps.core.rate_limit import rate_limit
+from apps.core.ai_errors import ai_unconfigured_error
 
 
 @login_required
@@ -488,7 +489,7 @@ def exercise_ai_draft(request):
 
         from apps.ai_agents.ai_config import is_configured
         if not is_configured():
-            return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+            return ai_unconfigured_error(status=400)
 
         from apps.ai_agents.skills import ExerciseSkill
         result = ExerciseSkill().run(topic, difficulty)
@@ -606,7 +607,7 @@ def exercise_ai_modify(request, pk):
 
         from apps.ai_agents.ai_config import is_configured
         if not is_configured():
-            return JsonResponse({'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+            return ai_unconfigured_error(status=400)
 
         from apps.ai_agents.training_agent import TrainingAgent, validate_exercise
         agent = TrainingAgent()

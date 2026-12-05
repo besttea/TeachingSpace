@@ -19,9 +19,24 @@ from apps.examination.models import StudentExam
 #: Max profile picture size (5 MB)
 MAX_PROFILE_PICTURE_SIZE = 5 * 1024 * 1024
 
-#: Login brute-force protection (per username+IP, cache-backed)
+#: Login brute-force protection (per username+IP, cache-backed).
+#: Defaults live in the rate registry (apps/core/rate_limit.py) as
+#: ``login_attempt`` — 参数设置页「请求限流」卡可覆盖（评审 P0-1：复用
+#: 现有 rate_limit 体系）。
 LOGIN_MAX_ATTEMPTS = 5
 LOGIN_LOCKOUT_SECONDS = 15 * 60
+
+
+def _login_limit_params():
+    """(limit, window_seconds) for login attempts — DB override wins."""
+    try:
+        from apps.core.settings_db import get_platform_setting
+        override = get_platform_setting('rate:login_attempt', {}) or {}
+        limit = int(override.get('limit', LOGIN_MAX_ATTEMPTS))
+        window = int(override.get('window_seconds', LOGIN_LOCKOUT_SECONDS))
+        return max(1, limit), max(30, window)
+    except (TypeError, ValueError):
+        return LOGIN_MAX_ATTEMPTS, LOGIN_LOCKOUT_SECONDS
 
 
 def _login_failure_key(request, username):
@@ -30,14 +45,15 @@ def _login_failure_key(request, username):
 
 def _login_limited(request, username):
     from django.core.cache import cache
-    return (cache.get(_login_failure_key(request, username), 0)
-            >= LOGIN_MAX_ATTEMPTS)
+    limit, _window = _login_limit_params()
+    return (cache.get(_login_failure_key(request, username), 0) >= limit)
 
 
 def _login_failure(request, username):
     from django.core.cache import cache
+    _limit, window = _login_limit_params()
     key = _login_failure_key(request, username)
-    cache.add(key, 0, LOGIN_LOCKOUT_SECONDS)  # ensures the TTL window exists
+    cache.add(key, 0, window)  # ensures the TTL window exists
     cache.incr(key)
 
 
@@ -130,9 +146,10 @@ def login_view(request):
 
         # Brute-force protection: lock after repeated failures
         if _login_limited(request, username):
+            _limit, window = _login_limit_params()
             messages.error(
                 request,
-                f'尝试次数过多，请 {LOGIN_LOCKOUT_SECONDS // 60} 分钟后再试。')
+                f'尝试次数过多，请 {max(1, window // 60)} 分钟后再试。')
             return render(request, 'accounts/login.html')
 
         # Authenticate user

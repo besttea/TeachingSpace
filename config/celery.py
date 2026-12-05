@@ -8,17 +8,20 @@ Development: CELERY_TASK_ALWAYS_EAGER defaults to DEBUG, so tasks run
 inline in the web process and no Redis broker is required. Set
 CELERY_ALWAYS_EAGER=False (with a running Redis) to use the real queue.
 
-Import-safety: ``config/__init__.py`` imports this module, so the app is
-created very early during settings loading. ``config_from_object`` is lazy
-(resolved on first task execution), and task autodiscovery is deferred to
-the worker's process-init signal — task modules import Django models,
-which must not happen before ``django.setup()``.
+Import-safety: ``config/__init__.py`` imports this module very early during
+Django settings loading, so nothing here may touch Django models at import
+time. Task discovery therefore runs in the worker's MAIN process
+(``worker_init``) — the main process holds the task registry that routes
+incoming task messages, so registering tasks only in child processes made
+production workers drop every task as unregistered (review P1-6). The
+child-process hook keeps ``django.setup()`` idempotent per process.
 """
 
 import logging
 import os
 
 from celery import Celery
+from celery.signals import task_failure, worker_init, worker_process_init
 
 logger = logging.getLogger('celery.tasks')
 
@@ -28,17 +31,36 @@ app = Celery('teaching_space')
 app.config_from_object('django.conf:settings', namespace='CELERY')
 
 
-def autodiscover():
-    """Discover tasks.py modules of installed apps (worker only)."""
-    app.autodiscover_tasks()
+def _autodiscover(**kwargs):
+    """django.setup() + task discovery — idempotent, safe in every process.
 
-
-def _setup_worker(**kwargs):
-    """Configure Django and discover tasks when a worker process boots."""
+    Discovery is EXPLICIT (review P1-6): Celery's built-in lazy fixup-based
+    discovery fires on the ``import_modules`` signal, which runs before
+    ``worker_init`` — connecting it there never fires and the main-process
+    task registry stays empty (production workers drop every task as
+    unregistered). We compute the package list from INSTALLED_APPS and
+    force-import ``<app>/tasks.py`` in the worker's MAIN process instead.
+    """
     import django
 
-    django.setup()
-    app.autodiscover_tasks()
+    try:
+        django.setup()
+    except RuntimeError:
+        pass  # already configured (web process / eager)
+    from django.conf import settings
+    packages = [
+        app_name for app_name in settings.INSTALLED_APPS
+        if app_name.startswith('apps.')
+    ]
+    app.autodiscover_tasks(packages, force=True)
+
+
+# worker_init fires in the MAIN worker process: discovery here registers
+# tasks in the routing registry before the worker accepts any task.
+# worker_process_init covers child processes (Windows solo pool: the same
+# process, so the second call is a harmless no-op).
+worker_init.connect(_autodiscover, weak=False)
+worker_process_init.connect(_autodiscover, weak=False)
 
 
 def _on_task_failure(sender=None, task_id=None, exception=None, args=None,
@@ -51,12 +73,4 @@ def _on_task_failure(sender=None, task_id=None, exception=None, args=None,
         task_id, getattr(sender, 'name', sender), exception, args, kwargs)
 
 
-if os.environ.get('CELERY_WORKER', '').lower() in ('1', 'true'):
-    # In-process worker shortcut (e.g. Windows without the CLI):
-    #   CELERY_WORKER=1 python -c "from config.celery import app; app.worker_main(['worker', '--pool=solo', '-l', 'info'])"
-    pass
-else:
-    from celery.signals import task_failure, worker_process_init
-
-    worker_process_init.connect(_setup_worker)
-    task_failure.connect(_on_task_failure, weak=False)
+task_failure.connect(_on_task_failure, weak=False)

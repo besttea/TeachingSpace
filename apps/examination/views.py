@@ -23,6 +23,7 @@ from .models import (
 )
 from apps.code_runner.executor import CodeExecutor
 from apps.core.rate_limit import rate_limit
+from apps.core.ai_errors import ai_unconfigured_error
 from apps.learning.models import Course
 
 
@@ -864,7 +865,7 @@ def exam_ai_generate(request, pk):
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     # Knowledge-point-driven generation: when the exam is linked to a course
     # with knowledge points, every question targets one KP (distinct-first —
@@ -999,7 +1000,7 @@ def question_ai_modify(request, pk):
 
         from apps.ai_agents.ai_config import is_configured
         if not is_configured():
-            return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+            return ai_unconfigured_error(status=400)
 
         from apps.ai_agents.examination_agent import ExaminationAgent
         from apps.examination.question_ai import (
@@ -1062,7 +1063,7 @@ def question_ai_grade(request, pk):
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     from apps.ai_agents.skills import QuestionGradeSkill
     from .question_ai import question_to_dict
@@ -1095,7 +1096,7 @@ def exam_ai_grade_all(request, pk):
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     from celery import current_app
     from .tasks import exam_grade_status, grade_exam_questions_task
@@ -1151,7 +1152,7 @@ def exam_questions_bulk_ai_modify(request, pk):
 
     from apps.ai_agents.ai_config import is_configured
     if not is_configured():
-        return JsonResponse({'success': False, 'error': 'AI 服务未配置（缺少 API 密钥）'}, status=400)
+        return ai_unconfigured_error(status=400)
 
     try:
         data = json.loads(request.body or '{}')

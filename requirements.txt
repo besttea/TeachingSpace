@@ -25,7 +25,7 @@ markdown==3.5.1
 anthropic==0.75.0
 
 # Video Generation (Manim rendering via CLI; FFmpeg binary must be on PATH)
-manim==0.19.1
+manim==0.22.1
 ffmpeg-python==0.2.0
 
 # Notebook Interface (real Jupyter kernel sessions — see JUPYTER_KERNEL_BACKEND)

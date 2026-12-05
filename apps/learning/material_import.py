@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import secrets
 import subprocess
 import time
 from pathlib import Path
@@ -60,7 +61,12 @@ def detect_kind(filename: str) -> str | None:
 
 def save_upload(file_obj) -> str:
     """Save an uploaded material file under MEDIA_ROOT and return the
-    media-relative path (``uploads/materials/<stamp>_<safe-name>``)."""
+    media-relative path (``uploads/materials/<stamp>_<random>_<safe-name>``).
+
+    The random component makes paths unpredictable (评审 P0-3: media 由
+    Django 静态提供、无鉴权——至少让文件名不可猜；长期方案是 nginx
+    X-Accel-Redirect + 登录校验)。
+    """
     if getattr(file_obj, "size", 0) > MAX_UPLOAD_BYTES:
         raise ValueError("素材文件超过 20MB 上限")
     name = get_valid_filename(os.path.basename(file_obj.name))
@@ -70,7 +76,7 @@ def save_upload(file_obj) -> str:
     rel_dir = UPLOAD_SUBDIR
     abs_dir = Path(settings.MEDIA_ROOT) / rel_dir
     abs_dir.mkdir(parents=True, exist_ok=True)
-    rel_path = f"{rel_dir}/{stamp}_{name}"
+    rel_path = f"{rel_dir}/{stamp}_{secrets.token_hex(8)}_{name}"
     with open(Path(settings.MEDIA_ROOT) / rel_path, "wb") as fh:
         for chunk in file_obj.chunks():
             fh.write(chunk)

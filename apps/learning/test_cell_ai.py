@@ -305,7 +305,12 @@ class CellAIEndpointTests(CellAISetup):
         response = self._post('learning:cell-ai-text', self.text_cell,
                               {'topic': 'x'})
         self.assertEqual(response.status_code, 400)
-        self.assertIn('AI 服务未配置', response.json()['error'])
+        body = response.json()
+        self.assertIn('AI 服务未配置', body['error'])
+        # 评审 P2-11：统一提示告诉用户去哪填 + action 供前端跳转
+        self.assertIn('参数设置', body['error'])
+        self.assertIn('平台不代付', body['error'])
+        self.assertEqual(body['action']['url'], '/accounts/settings/')
 
     def test_empty_topic_rejected(self):
         response = self._post('learning:cell-ai-text', self.text_cell,
