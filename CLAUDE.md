@@ -20,6 +20,7 @@ The platform adopts a **Jupyter-like cell-based interface** for maximum flexibil
 - **Code Cells**: Interactive Python code editor with execution and output display
 - **Image Cells**: Upload or embed images with captions and annotations
 - **Video Cells**: Embedded videos (YouTube, Vimeo) or AI-generated Manim animations
+- **Manim Animation Cells**: 自写/粘贴 Manim 程序（CodeMirror 编辑，`cellData.script`）+ AI 生成/修改程序（`VideoSkill.generate_script`，指令式）+ 本地渲染（`render_cell_manim_task`，不消耗 AI 密钥）——描述文本存 `cellData.prompt` 随单元格保存
 - **Cell Operations**: Add, delete, reorder, split (光标处拆分), merge (相邻多选合并，文本/代码/混合), type conversion, version restore
 - **Collaborative Editing**: Real-time updates for instructor-student interaction
 - **Version Control**: Track changes and restore previous versions
@@ -72,7 +73,8 @@ teaching_space/
 │   │       ├── text_cell.py
 │   │       ├── code_cell.py
 │   │       ├── image_cell.py
-│   │       └── video_cell.py
+│   │       ├── video_cell.py
+│   │       └── manim_cell.py
 │   ├── training/             # Training Class (exercises, submissions)
 │   ├── examination/          # Examination Class (exams, certificates)
 │   ├── code_runner/          # Code execution engine
@@ -237,7 +239,7 @@ python manage.py optimize_cell_images --settings=config.settings.development
 
 ### Notebook-Style Interface Architecture
 - **Cell-Based Model**: Each lesson is composed of multiple cells stored as JSON
-  - `Cell` model with polymorphic type field (text, code, image, video)
+  - `Cell` model with polymorphic type field (text, code, image, video, manim)
   - JSONField stores cell-specific data (markdown content, code, image URL, video URL)
   - Order field for sequence management
   - Version tracking for edit history
@@ -322,7 +324,7 @@ python manage.py optimize_cell_images --settings=config.settings.development
 - **BaseAgent 是 harness 之上的薄适配层**：`generate/generate_json` 签名不变（新增 `role` 参数），既有 Agent（Learning/Training/Examination/CourseDesign/Video）与调用方零改动。
 - 管理命令（`generate_lesson`/`generate_exercises`/`generate_exam`）已切换到 Skills；教学台流程继续走 Agent（经 harness 自动获得角色路由与回退）。
 - **推理模型兼容**（`BaseAgent.generate`/harness 内置）：见上；两阶段内容生成是长内容（课程单元/整卷）的标准模式（`LearningAgent.generate_lesson_content` 与 `CourseSkill` 均实现）。
-- **Instructor AI flow**：课程详情页（教师工作区）有 per-chapter 「AI 生成本章」 (plans lessons when empty via `CourseDesignAgent.design_chapter_lessons`, then fills content per lesson) and per-lesson 「AI 生成/重新生成」 buttons; creation form has AI-assisted outline design; all generation auto-grounds in ClassLib material via `find_related_sections`.
+- **Instructor AI flow**：课程详情页（教师工作区）有 per-chapter 「AI 生成本章」 (plans lessons when empty via `CourseDesignAgent.design_chapter_lessons`, then fills content per lesson) and per-lesson 「AI 生成/重新生成」 buttons; creation form has AI-assisted outline design; all generation auto-grounds in ClassLib material via `find_related_sections`. **单元格级指令式 AI**（2026-12-03）：文本/代码单元格输入框为**指令**（非主题），`cell_ai_text/code` 端点结合小节上下文（`_cell_ai_context`：课程/章节/小节 + 前序单元格 + 素材接地）与当前内容走 `TextSkill/CodeSkill.revise`（返回完整更新内容）；**课程简介/封面 AI**：`instructor-course-ai-description`（`CourseSkill.describe`，基于真实章节结构）+ `instructor-course-ai-cover`（`ImageSkill` Seedream/Manim 回退 → course_thumbnails）；**Manim 单元格 AI**：`cell-ai-manim`（`VideoSkill.generate_script` 生成/修订）+ `cell-manim-render`（本地渲染任务，无 AI 密钥要求）。
 - **Base Agent Class**: `apps/ai_agents/base_agent.py` - Common functionality for all AI agents
   - API client management (Anthropic Claude)
   - Error handling and retry logic
@@ -419,7 +421,7 @@ Evaluate Answer → Calculate Score → Generate Feedback → Save Result
   - AI extraction via `extract_knowledge_points_task` (T64: **逐小节提炼** — one worker call per lesson: section text → ClassLib grounding → autonomous by title; chapters without sections fall back to one chapter-level call; grounding chain: lesson cells → ClassLib → autonomous), instructor-reviewed CRUD in the course manage page
   - `Exercise.knowledge_points` / `Question.knowledge_points` M2M + `Exam.course` FK; ExamSkill distributes questions across KPs distinct-first (mechanical dedup)
 - `Cell`: Individual content cells within lessons (Jupyter-style)
-  - **Polymorphic types**: text, code, image, video
+  - **Polymorphic types**: text, code, image, video, manim
   - **Common fields**: lesson_id, order, created_at, updated_at
   - **Type-specific data** (stored in JSONField):
     - **Text Cell**: markdown content, rendered HTML cache
@@ -527,7 +529,7 @@ Create a `.env` file based on `.env.example`:
 - ✅ Authentication views (register, login, dashboard)
 - ✅ **Notebook-Style Interface**:
   - ✅ Cell model and database schema
-  - ✅ Cell type handlers (text, code, image, video)
+  - ✅ Cell type handlers (text, code, image, video, manim)
   - ✅ Frontend notebook editor with cell operations
   - ✅ Drag-and-drop cell reordering
   - ✅ Real-time cell execution
@@ -577,7 +579,7 @@ Create a `.env` file based on `.env.example`:
 1. Implement authentication views and templates
 2. **Create Notebook-Style Interface**:
    - Design and implement Cell model with polymorphic types
-   - Build cell type handlers (text, code, image, video)
+   - Build cell type handlers (text, code, image, video, manim)
    - Create frontend notebook editor with Alpine.js/HTMX
    - Implement drag-and-drop with SortableJS
    - Add markdown rendering with KaTeX for math
