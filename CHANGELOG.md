@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **P1-5/P1-9/P1-10 LAN 部署文件入库**：`config/settings/lan.py`（Redis 缓存、过渡期 http 段、过期注释修正）+ `config/urls_lan.py`（media 静态挂载 + 安全说明）+ `scripts/deploy-lan.sh`（--dry-run、DB 自动备份保留 5 份、逐页健康检查、失败自动回滚数据库与代码）
 - **P2-14 验收**：load_sample_exercises（12 题）/ load_sample_exams（7 卷 55 题）已装载；工程软件及应用大纲 docx 走上传向导 → 7 章骨架自动建成（验收后已清理）
 - 文档：DEVELOPER_MANUAL 部署节新增 9.1 LAN 部署要点（P0-2 TLS/防火墙、P0-3 nginx 方案、P0-4 密钥处置、P0-1 admin 口令与路径建议）
-- 测试新增 5 个：登录限流 DB 覆盖、Celery 主进程注册表+幂等、AI 未配置 action 字段、GET 编辑 302；快速测试 861 → 866
+- 测试新增 4 个：登录限流 DB 覆盖、Celery 主进程注册表+幂等、AI 未配置 action 字段、GET 编辑 302；快速测试 861 → 865
 
 ### Fixed (Manim 单元格：程序编辑丢失 + 指令文本被清 — 用户反馈「生成完，原来的文本给清了」)
 - **根因 1（程序编辑丢失）**：`x-codemirror` 指令把编辑内容硬编码写回 `cellData.source`——Manim 单元格绑定的是 `cellData.script`，在 CodeMirror 里粘贴/修改的程序从未进入数据，保存即丢、AI 也拿不到「已有程序」做修改。**修复**：指令改为把内容写回**表达式命名的那个属性**（`cellData.source`/`cellData.script` 通用），代码单元格行为不变
