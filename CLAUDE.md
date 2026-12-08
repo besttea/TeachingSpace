@@ -208,6 +208,10 @@ python manage.py export_notebook --lesson-id 1 --format pdf --settings=config.se
 # Import notebook from JSON
 python manage.py import_notebook --file notebook.json --course-id 1 --settings=config.settings.development
 
+# 共享课程数据包（用户需求：本地课程推送进仓库分支，他人 clone 一键部署）
+python manage.py export_course_data --settings=config.settings.development        # -> seed_data/courses/*.json + seed_data/media/
+python manage.py load_course_data --instructor <既有教师用户名> --settings=config.settings.development   # 幂等重建、绝不创建用户
+
 # Generate video from existing lessons
 python manage.py batch_generate_videos --course-id 1 --settings=config.settings.development
 

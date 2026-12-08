@@ -1,0 +1,868 @@
+{
+ "version": 1,
+ "course": {
+  "title": "Python Basic Data Structures",
+  "slug": "python-basic-data-structures",
+  "description": "Imported from Jupyter Notebook",
+  "difficulty_level": "beginner",
+  "estimated_duration_hours": 10,
+  "is_published": true,
+  "thumbnail": ""
+ },
+ "chapters": [
+  {
+   "title": "第一章 基本数据结构",
+   "description": "",
+   "order": 1,
+   "lessons": [
+    {
+     "title": "Introduction",
+     "slug": "introduction",
+     "description": "",
+     "status": "published",
+     "order": 0,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<h1> 第一章 基本数据结构</h1>\n<a id=backup></a>\n<H2>目录</H2>  \n\n[1.1 数字常量](#literals)   \n[1.2 标准数据类型](#data_type)   \n[1.3 数字类型的操作](#num_opr)   \n[1.4 字符串](#char_opr)   \n[1.5 Latex数学公式编辑](#latex_form)  \n[1.6 其他数据结构](#other_data_structures)  \n[1.7 Algebra数学公式编辑](#algebra_calcu)  \n[![My Skills](https://skillicons.dev/icons?i=py,html,latex,matlab,vscode)](https://skillicons.dev)"
+       }
+      }
+     ]
+    },
+    {
+     "title": "1.1 数字常量",
+     "slug": "11",
+     "description": "",
+     "status": "published",
+     "order": 1,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<a id=\"literals\"></a>\n### 1.1 数字常量\n\n**Python3** 支持 **int、float、bool、complex**（复数）。\n\n在Python 3里，只有一种整数类型 **int**，表示为长整型，没有 python2 中的 **Long**。\n\n像大多数语言一样，数值类型的赋值和计算都是很直观的。\n\n内置的 type() 函数可以用来查询变量所指的对象类型。\n"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "试执行下列语句：   \n`z=2+5j`   \n`type(z)`    \n`print(z.conjugate())`"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "###\nz=2+5j\nprint(z.conjugate())\n",
+        "output": "(2-5j)\n",
+        "execution_count": 12,
+        "status": "success",
+        "execution_time_ms": 0.3368854522705078
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "与数学中的整数概念一致，没有取值范围限制\npow(x, y)函数：\n计算 $ x^{y} $  \n`pow(2,600)`\n"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "###\npow(2,600)",
+        "output": "NameError: name 'pow' is not defined\n\nTraceback (most recent call last):\n  File \"C:\\VSWork\\TeachingSpace\\apps\\code_runner\\executor.py\", line 173, in _execute_restricted\n    exec(code, namespace)\n    ~~~~^^^^^^^^^^^^^^^^^\n  File \"<string>\", line 2, in <module>\nNameError: name 'pow' is not defined\n",
+        "execution_count": 11,
+        "status": "error",
+        "execution_time_ms": 0.7402896881103516
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "import sys\nprint(sys.float_info)\nprint(sys.int_info)\n#dir(sys)\nprint(sys.winver)\nimport platform\ndir(platform)\nplatform.platform()\nsys.path",
+        "output": "",
+        "execution_count": 21,
+        "status": "error",
+        "execution_time_ms": 0
+       }
+      }
+     ]
+    },
+    {
+     "title": "1.2 标准数据类型",
+     "slug": "12",
+     "description": "",
+     "status": "published",
+     "order": 2,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<a id=\"data_type\"></a>\n## 1.2 标准数据类型\n<h3 style=\"color:green\"> Python3 中有六个标准的数据类型：</h3>\n  \n<table border=\"1\">\n    <tr>\n        <td> Number</td>\n        <td>数字</td>\n    </tr>\n    <tr>\n        <td>String</td>\n        <td>字符串</td>\n    </tr>\n    <tr>\n        <td>List</td>\n        <td>列表</td>\n    </tr>    \n    <tr>\n        <td>Tuple</td>\n        <td>元组</td>\n    </tr>    \n    <tr>\n        <td>Set</td>\n        <td>集合</td>\n    </tr>\n    <tr>\n        <td>Dictionary</td>\n        <td>字典</td>\n    </tr>\n</table>\n<h3 style=\"color:green\">Python3 的六个标准数据类型中：</h3>\n\n不可变数据（3 个）：Number（数字）、String（字符串）、Tuple（元组）；  \n可变数据（3 个）：List（列表）、Dictionary（字典）、Set（集合）。 \n\n<table class=\"reference\">\n<tbody><tr><th>int</th><th>float</th><th>complex</th></tr>\n<tr><td>10</td><td>0.0</td><td>3.14j</td></tr>\n<tr><td>100</td><td>15.20</td><td>45.j</td></tr>\n<tr><td>-786</td><td>-21.9</td><td>9.322e-36j</td></tr>\n<tr><td>080</td><td>32.3e+18</td><td>.876j</td></tr>\n<tr><td>-0490</td><td>-90.</td><td>-.6545+0J</td></tr>\n<tr><td>-0x260</td><td>-32.54e100</td><td>3e+26J</td></tr>\n<tr><td>0x69</td><td>70.2E-12</td><td>4.53e-7j</td></tr>\n</tbody></table>\n\n[目录](#backup) "
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "试执行下列语句：   \n```\ncounter = 100       # 整型变量\nmiles = 1000.0      # 浮点型变量\nname = \"ru'n'oob\"   # 字符串\nname2='xauat\"edu\"'\nname3='''a \nb\n c '''\nlist1  = [1, 2, 3, 4, 5] # 列表\ntup1 = (1, 2, 3, 4, 5)  # 元 组\ndict = {'name': '张三', 'age': 15, 'Mail': 'zhs@163.com'} # 字典\nbasket = {'apple', 'orange', 'apple', 'pear', 'orange', 'banana'} # 集合\nprint(counter)\nprint(miles)\nprint(name)\nprint(basket)\n```"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "\nname = \"ru'n'oob\"# 字符串\nprint(name)",
+        "output": "ru'n'oob\n",
+        "execution_count": 16,
+        "status": "success",
+        "execution_time_ms": 0.08797645568847656
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "# 1. 数字：整数和浮点混合计算\ndistance_km = 12\npace_min = 4.5\ntotal_minutes = distance_km * pace_min\nprint(\"数字示例:\", total_minutes)\n# 2. 字符串：格式化与大小写\nstudent = \"alice\"\ngreeting = f\"Hello, {student.title()}!\"\nprint(\"字符串示例:\", greeting)\n# 3. 列表：追加与切片\nscores = [82, 90, 76]\nscores.append(95)\nprint(\"列表示例:\", scores[1:])\n# 4. 元组：打包与拆包\ncoords = (108.93, 34.26)\nlon, lat = coords\nprint(\"元组示例:\", lon, lat)\n# 5. 字典与集合：合并与去重\nprofile = {\"name\": \"Li\", \"age\": 18}\nextra = {\"grade\": \"A\"}\nprofile.update(extra)\ncourses = {\"math\", \"physics\", \"math\"}\nprint(\"字典示例:\", profile)\nprint(\"集合示例:\", courses)",
+        "output": "数字示例: 54.0\n字符串示例: Hello, Alice!\n列表示例: [90, 76, 95]\n元组示例: 108.93 34.26\n字典示例: {'name': 'Li', 'age': 18, 'grade': 'A'}\n集合示例: {'math', 'physics'}\n",
+        "execution_count": 3,
+        "status": "success",
+        "execution_time_ms": 0.27680397033691406
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "name3='''a \nb\nc '''\nname3\n#转义字符/n 回车符，换行符",
+        "output": "",
+        "execution_count": 33,
+        "status": "success",
+        "execution_time_ms": 0.07510185241699219
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "list1=[1,2,3,4,5] #`list`是一个内置的数据类型，用来存储一系列有序的元素\nlist2=(1,2,3,4,5)# `tuple`是一个内置的数据类型，用来存储一系列有序的元素\nlist2[4]",
+        "output": "",
+        "execution_count": 18,
+        "status": "success",
+        "execution_time_ms": 0.10418891906738281
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "dict = {'name': '张三', 'age': 15, 'Mail': 'zhs@163.com'} \ndict[\"Mail\"]# 字典",
+        "output": "",
+        "execution_count": 18,
+        "status": "success",
+        "execution_time_ms": 0.10585784912109375
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "list1[5] = 6 #列表超出序号范围无法赋值",
+        "output": "NameError: name 'list1' is not defined\n\nTraceback (most recent call last):\n  File \"C:\\VSWork\\TeachingSpace\\apps\\code_runner\\executor.py\", line 158, in _execute_restricted\n    exec(code, namespace)\n    ~~~~^^^^^^^^^^^^^^^^^\n  File \"<string>\", line 1, in <module>\nNameError: name 'list1' is not defined. Did you mean: 'list'?\n",
+        "execution_count": 18,
+        "status": "error",
+        "execution_time_ms": 0.3764629364013672
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "list2[4] = 6 #元组是不可变的，不能修改元组的元素",
+        "output": "NameError: name 'list2' is not defined\n\nTraceback (most recent call last):\n  File \"C:\\VSWork\\TeachingSpace\\apps\\code_runner\\executor.py\", line 152, in _execute_restricted\n    exec(code, namespace)\n    ~~~~^^^^^^^^^^^^^^^^^\n  File \"<string>\", line 1, in <module>\nNameError: name 'list2' is not defined. Did you mean: 'list'?\n",
+        "execution_count": 23,
+        "status": "error",
+        "execution_time_ms": 0.4146099090576172
+       }
+      }
+     ]
+    },
+    {
+     "title": "1.3 数字类型的操作",
+     "slug": "13",
+     "description": "",
+     "status": "published",
+     "order": 3,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<a id=\"num_opr\"></a>\n## 1.3 数字类型的操作\n数值计算+ - * / %\n\n[目录](#backup) "
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "试执行下列语句：   \n````\na = b = 1\nc=a+b\nprint(\"a+b=\", c)\nc=a*b\nprint(\"a*b=\", c)\na=8\nb=3\nc=a/b\nprint(\"a/b=\", c)\nc=a//b\nprint(\"a//b=\", c)\nc = a%b\nprint(\"a%b =\", c)\nc = a ** b\nprint(\"a**b=\", c)\n````"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "###\na = b = 1\nc = a+b\nprint(\"a+b=\", c)\nc = a*b\nprint(\"a*b=\", c)\na = 7\nb = 3\nc = a/b\nprint(\"a/b=\", c)\nc = a//b\nprint(\"a//b=\", c)\nc = a % b\nprint(\"a%b =\", c)\nc = a ** b\nprint(\"a**b=\", c)\ntype(a)",
+        "output": "a+b= 2\na*b= 1\na/b= 2.3333333333333335\na//b= 2\na%b = 1\na**b= 343\n",
+        "execution_count": 23,
+        "status": "success",
+        "execution_time_ms": 0.17189979553222656
+       }
+      }
+     ]
+    },
+    {
+     "title": "1.4 字符串变量操作",
+     "slug": "14",
+     "description": "",
+     "status": "published",
+     "order": 4,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<a id=\"char_opr\"></a>\n## 1.4 字符串变量操作\n字符串是 Python 中最常用的数据类型。我们可以使用引号( ' 、 \" 或 ''')来创建字符串。\n\n创建字符串很简单，只要为变量分配一个值即可。例如：\n\n[目录](#backup) "
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "试执行下列语句：   \n````\nvar1 = 'Hello World!'\nvar2 = \"Runoob\"\nvar3='''Hello World '''\n````"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "###",
+        "output": "",
+        "execution_count": 0
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "Python 访问字符串中的值\nPython 不支持单字符类型，单字符在 Python 中也是作为一个字符串使用。\n\nPython 访问子字符串，可以使用方括号 [] 来截取字符串，字符串的截取的语法格式如下：\n`print(var1[1:5])'"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "###\n        \n\nvar1 = 'Hello World!'\nprint(var1[1:4])\n",
+        "output": "ell\n",
+        "execution_count": 27,
+        "status": "success",
+        "execution_time_ms": 0.08416175842285156
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n[目录](#backup) "
+       }
+      }
+     ]
+    },
+    {
+     "title": "1.5 Latex数学公式编辑",
+     "slug": "15-latex",
+     "description": "",
+     "status": "published",
+     "order": 5,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<a id=\"latex_form\"></a>\n## 1.5 Latex数学公式编辑\n在jupyter notebook使用latex编辑数学公式\n使用下划线_表示下标，使用^表示上标: $X={\\ x}^{a} \nd\\varPsi = \\int_{a}^{b} \\ x_i \\,d\\alpha $\n\n[目录](#backup) "
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "### 1.5.1 安装依赖包"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "!pip install latex2sympy2\n!pip install flask\n! pip list |grep latex2sympy2",
+        "output": "",
+        "execution_count": 0
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "import latex2sympy2\nimport flask",
+        "output": "",
+        "execution_count": 0
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$x_{(22)}^{(n)}\\qquad$\n$x_1^2$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$x_{22}^{(n)}\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\frac{1}{1+\\frac{1}{2}}\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\frac{1}{1+\\frac{1}{2}}\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\sqrt{1+\\sqrt[^p]{1+a^2}}\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\sqrt{1+\\sqrt[^p]{1+a^2}}\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\int_1^\\infty\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\int_1^\\infty\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\sum_{k=1}^n\\frac{1}{k}\\qquad $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\sum_{k=1}^n\\frac{1}{k}\\qquad $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\int_a^b f(x)dx\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\int_a^b f(x)dx\\qquad$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\frac{\\partial E_w}{\\partial w}\\qquad $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\frac{\\partial E_w}{\\partial w}\\qquad $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\lim_{1\\to\\infty}\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\lim_{1\\to\\infty} \\frac{1}{x}\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "### 1.5.2 关系运算符\n$\\lt \\gt \\le \\ge \\neq \\not\\lt \\neq\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\lt \\gt \\le \\ge \\neq \\not\\lt \\neq\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "### 1.5.3 四则运算符\n$\\times \\div \\pm \\mp x \\cdot y\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\times \\div \\pm \\mp x \\cdot y\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "### 1.5.4 集合运算符    \n$\\cup \\cap \\setminus \\subset \\subseteq \\subsetneq \\supset \\in \\notin \\emptyset   \\varnothing\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\cup \\cap \\setminus \\subset \\subseteq \\subsetneq \\supset \\in \\notin \\emptyset   \\varnothing\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\to \\rightarrow \\leftarrow \\Rightarrow \\Leftarrow \\mapsto\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\to \\rightarrow \\leftarrow \\Rightarrow \\Leftarrow \\mapsto\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\land \\lor \\lnot \\forall \\exists \\top \\bot \\vdash \\vDash\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\land \\lor \\lnot \\forall \\exists \\top \\bot \\vdash \\vDash\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\star \\ast \\oplus \\circ \\bullet\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\star \\ast \\oplus \\circ \\bullet\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\approx \\sim \\cong \\equiv \\prec\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\approx \\sim \\cong \\equiv \\prec\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\infty \\aleph \\nabla \\partial\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\infty \\aleph \\nabla \\partial\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\epsilon \\varepsilon\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\epsilon \\varepsilon\\qquad  $\n$\\varepsilon_i = \\frac{du}{dx}=\\frac{u_{i+1}-u_i}{L_i}\\qquad  $\n$\\sigma_i=E\\varepsilon_i= \\frac{E(u_{i+1}-u_i)}{L_i}\\qquad$\n$N_i = A\\sigma_i = \\frac{EA(u_{i+1}-u_i)}{L_i}$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\phi \\varphi\\qquad $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\phi \\varphi\\qquad $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\left \\lbrace \\sum_{i=0}^n i^2 = \\frac{(n^2+n)(2n+1)}{6} \\right\\rbrace \\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\left \\lbrace \\sum_{i=0}^n i^2 = \\frac{(n^2+n)(2n+1)}{6} \\right\\rbrace \\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\left( \\sum_{k=\\frac{1}{2}}^{N^2}\\frac{1}{k} \\right)\\qquad= $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\left( \\sum_{k=\\frac{1}{2}}^{N^2}\\frac{1}{k} \\right)\\qquad= $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\left. \\frac{\\partial f(x, y)}{\\partial x}\\right|_{x=0}\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\left. \\frac{\\partial f(x, y)}{\\partial x}\\right|_{x=0}\\qquad  $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\begin{cases}a=1,&x<0\\\\b=2,&x=0\\\\c=3,&x>0\\\\\\end{cases} $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$$\\begin{cases}a=1,&\\text{条件} x<0\\\\b=2,&x=0\\\\c=3,&x>0\\\\\\end{cases} $$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$$\\left\\lbrace\\begin{aligned}  \na_1x+b_1y+c_1z &=d_1+e_1 \\\\\\ \na_2x+b_2y &=d_2 \\\\\\ \na_3x+b_3y+c_3z &=d_3\n\\end{aligned}\\right\\rbrace \\qquad  $$\n"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "$\\left\\lbrace\\begin{aligned}  \na_1x+b_1y+c_1z &=d_1+e_1 \\\\\\ \na_2x+b_2y &=d_2 \\\\\\ \na_3x+b_3y+c_3z &=d_3\n\\end{aligned}\\right\\rbrace \\qquad  $\n"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "### 1.5.5 几种回车方式"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "1. 使用 `\\\\` （在多行环境中）\n$$\n\\begin{aligned}\na &= b + c \\\\\nd &= e + f\n\\end{aligned}\n$$\n2. 使用 gather 环境（居中对齐）\n$$\n\\begin{gather}\nx = a + b \\\\\ny = c + d\n\\end{gather}\n$$\n3. 使用 array 环境\n$$\n\\begin{array}{l}\n\\text{第一行} \\\\\n\\text{第二行}\n\\end{array}\n$$\n4. 调整行间距 `\\\\`[间距]\n$$\n\\begin{aligned}\na &= b \\\\[10pt]\nc &= d\n\\end{aligned}\n$$\n\n注意：单独的 `$...$` 或 `$$...$$` 中不能直接使用 `\\\\`，必须配合 aligned、gather、array 等环境使用。"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "### 1.5.6 latex2sympy2用法简介"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "#### 1.5.6.1 Features  \n+ Arithmetic: Add (+), Sub (-), Dot Mul (·), Cross Mul (×), Frac (/), Power (^), Abs (|x|), Sqrt (√), etc...   \n+ Alphabet: a - z, A - Z, α - ω, Subscript (x_1), Accent Bar(ā), etc...   \n+ Common Functions: gcd, lcm, floor, ceil, max, min, log, ln, exp, sin, cos, tan, csc, sec, cot, arcsin, sinh, arsinh, etc...   \n+ Funcion Symbol: f(x), f(x-1,), g(x,y), etc...   \n+ Calculous: Limit ($\\lim_{i\\to\\infty}\\qquad$), Derivation ($\\frac{d}{dx}(x^2+x)$), Integration ($\\int_a^b f(x)dx\\qquad$), etc...   \n+ Linear Algebra: Matrix to raw echelon form, Determinant, Transpose, Inverse, Elementary Transformation, etc...\n+ Other: Binomial...   \n![](.github/example-dark.png)"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "#### 1.5.6.2 Equal\nYou can SELECT some text, and press Shift + Ctrl + Alt + E (equal) to get the result of the selected Latex text. It will be like:\n- 计算前 \n$\\frac{d}{dx}(x^3+x^2+1) $ \n\n- 计算后\n$\\frac{d}{dx}(x^3+x^2+1) = x \\left(3 x + 2\\right)$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "\n$\\frac{d}{dt}(\\sqrt{(\\frac {1}{1+t})^2+(\\frac{(ln(1+t)+1)^2}{64})} )  = [ t]$ "
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "#### 1.5.6.3 Replace\nYou can SELECT some text, and press Shift + Ctrl + Alt + R (replace) to get the result of the selected Latex text. It will be like:\n- Before\n$\\frac{d}{dx}(x^3+x^2+1)$\n\n- After\n$x (3 x + 2) $"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "#### 1.5.6.4 Factor and Expand\nYou can SELECT some text, and press Shift + Ctrl + Alt + F (factor) to get the factor of the selected Latex text. It will be like:\n- Before    \n$x^{3} + 2 x^{2} y +2xy^{2}+ y^{3}$\n\n- After\n$(x + y)^{2}$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "#### 1.5.6.5 Latex to Numerical Result\nYou can SELECT some text, and press Shift + Ctrl + Alt + N (numerical) to get the numerical result of the selected Latex text. It will be like:\n- Before\n$\\sqrt{2}$\n\n- After\n1.41421356237310"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "##### 1.5.6.6 Solve Equation\n- Before\n(x+2)|_{x=y+1}\n\n- After\ny + 3\n"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "#### 1.5.6.7 Matrix to raw echelon form\nYou can SELECT matrix, then press Shift + Ctrl + Alt + T to transform it to raw echelon form in one action\n- Before        \n$\\begin{bmatrix}\n    1 & 2 & 3\\\\\n    4 & 5 & 6\\\\\n    7 & 8 & 9\n\\end{bmatrix}$\n\n- After \n$\\begin{bmatrix}\n    1 & 2 & 3\\\\\n    4 & 5 & 6\\\\\n    7 & 8 & 9\n\\end{bmatrix} \\to \\begin{bmatrix}1 & 0 & -1\\\\0 & 1 & 2\\\\0 & 0 & 0\\end{bmatrix}$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "##### 1.5.6.8 Variances   \nYou can ASSIGN variance a value. Use Shift + Ctrl + Alt + D (define) and grammar like y = x + 1.\n- Alt+ Shift + Ctrl + D\n$y = x + 1$\n\n#### 1.5.6.8 Evaluate Expression   \n- Alt+Shift + Ctrl + E\n- Before\n$2y+4y*y$\n- After\n$2y+4y*y = 4 x^{2} + 10 x + 6$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "##### 1.5.6.9 Matrix Symbol\nYou can DEFINE variance a matrix symbol. Use Shift + Ctrl + Alt + D    \n(define) and grammar like X \\in \\mathbb{R}^{n \\times m}."
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": " Shift + Ctrl + Alt +D    \n$X \\in \\mathbb{R}^{n \\times m}$\n\n Shift + Ctrl + Alt + E\n- Before\n$X X^{T} X = X X^{T} X$\n- After\n$X X^{T} X$\n\n Shift + Ctrl + Alt +E\n- Before\n$X^{-1} X$\n- After\n$I$"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "##### 1.5.6.10 Calculator the roots of the equation:"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "- Before  \nsolve([2 * x - y - 3, 3 * x + y - 7],[x, y])\n\n- After  \nsolve([2 * x - y - 3, 3 * x + y - 7],[x, y]) = {x: 2, y: 1}"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "##### 1.5.6.11 Convert latex to sympy and convert sympy to latex:"
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "# Latex to Sympy\nexpr = latex2sympy(r'x^2 + 3x + 1')\n\n# Sympy to Latex\nlatex = latex(expr)\n\n# Latex to Latex\nresult = latex2latex(r'\\frac{d}{dx}(x^3+x^2+1)')",
+        "output": "",
+        "execution_count": 0
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "For example, you can calculator eigenvector with problem solving process:"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "For matrix: $A=\\begin{bmatrix}\t5 &6 &-3 \\\\\t-1 &0 &1 \\\\\t1 &2 &-1 \\\\\\end{bmatrix}$\n\nLet $B=\\lambda\\begin{bmatrix}1 &0 &0 \\\\0 &1 &0 \\\\0 &0 &1 \\\\\\end{bmatrix}-\\begin{bmatrix}\t5 &6 &-3 \\\\\t-1 &0 &1 \\\\\t1 &2 &-1 \\\\\\end{bmatrix}=\\left[\\begin{matrix}\\lambda - 5 & -6 & 3\\\\1 & \\lambda & -1\\\\-1 & -2 & \\lambda + 1\\end{matrix}\\right]$\n\nIts determinant is $latex(var[\"B\"].doit().det()) = \\lambda^{3} - 4 \\lambda^{2} + 2 \\lambda + 4$\n\nFactor it: $latex(factor(var[\"B\"].doit().det())) = \\left(\\lambda - 2\\right) \\left(\\lambda^{2} - 2 \\lambda - 2\\right)$\n\nSolve for eigenvalues $latex(solve(var[\"B\"].doit().det())) = \\left[ 2, \\  1 - \\sqrt{3}, \\  1 + \\sqrt{3}\\right]$\n\nOr via:$latex(var[\"A\"].eigenvals()) = \\left\\{ 2 : 1, \\  1 - \\sqrt{3} : 1, \\  1 + \\sqrt{3} : 1\\right\\}$\n\nLet $\\lambda_1=2, \\lambda_2=1-\\sqrt{3}, \\lambda_3=1+\\sqrt{3}$\n\nSo $B_1=\\lambda_1\\begin{bmatrix}1 &0 &0 \\\\0 &1 &0 \\\\0 &0 &1 \\\\\\end{bmatrix}-\\begin{bmatrix}\t5 &6 &-3 \\\\\t-1 &0 &1 \\\\\t1 &2 &-1 \\\\\\end{bmatrix}=\\left[\\begin{matrix}-3 & -6 & 3\\\\1 & 2 & -1\\\\-1 & -2 & 3\\end{matrix}\\right]$\n\nAssign it: $B_1=\\left[\\begin{matrix}-3 & -6 & 3\\\\1 & 2 & -1\\\\-1 & -2 & 3\\end{matrix}\\right]$\n\nSimplify it by elementary row transformations:\n\n$latex(var[\"B_1\"].doit().rref()) = \\left( \\left[\\begin{matrix}1 & 2 & 0\\\\0 & 0 & 1\\\\0 & 0 & 0\\end{matrix}\\right], \\  \\left( 0, \\  2\\right)\\right)$\n\nFor the eigenvalue $\\lambda_1=2$, its one eigenvector is $\\xi_1=\\begin{pmatrix}-2\\\\1\\\\0\\end{pmatrix}$\n\nSo for the eigenvalue $\\lambda_1=2$ its all eigenvectors are $k_1\\xi_1 \\ (k_1\\neq 0, k_1\\in P)$\n\nIn a same way, all eigenvalues and eigenvector are\n\n$latex(var[\"A\"].eigenvects()) = \\left[ \\left( 2, \\  1, \\  \\left[ \\left[\\begin{matrix}-2\\\\1\\\\0\\end{matrix}\\right]\\right]\\right), \\  \\left( 1 - \\sqrt{3}, \\  1, \\  \\left[ \\left[\\begin{matrix}6 - 3 \\sqrt{3}\\\\-2 + \\sqrt{3}\\\\1\\end{matrix}\\right]\\right]\\right), \\  \\left( 1 + \\sqrt{3}, \\  1, \\  \\left[ \\left[\\begin{matrix}3 \\sqrt{3} + 6\\\\-2 - \\sqrt{3}\\\\1\\end{matrix}\\right]\\right]\\right)\\right]$\nLicense\nThis project is licensed under the MIT License.\n\nCategories\nData ScienceNotebooks\nTags\nkeybindingslatex\nWorks with\nUniversal\nResources\nIssues\nRepository\nHomepage\nLicense\nChangelog\nDownload Extension\nProject Details\nOrangeX4/Latex-Sympy-Calculator\nNo Pull Requests\nLast Commit: 2 months ago\nNo Open Issues\nMore Info\nVersion\t1.5.4\t\nReleased on\t2021/5/12 17:11:20\t\nLast updated\t\n2023/2/13 10:10:02\nPublisher\tOrangeX4\t\nUnique Identifier\tOrangeX4.latex-sympy-calculator\t\nReport\tReport Abuse\t  For matrix: $A=\\begin{bmatrix}\t5 &6 &-3 \\\\\t-1 &0 &1 \\\\\t1 &2 &-1 \\\\\\end{bmatrix}$\n\nLet $B=\\lambda\\begin{bmatrix}1 &0 &0 \\\\0 &1 &0 \\\\0 &0 &1 \\\\\\end{bmatrix}-\\begin{bmatrix}\t5 &6 &-3 \\\\\t-1 &0 &1 \\\\\t1 &2 &-1 \\\\\\end{bmatrix}=\\left[\\begin{matrix}\\lambda - 5 & -6 & 3\\\\1 & \\lambda & -1\\\\-1 & -2 & \\lambda + 1\\end{matrix}\\right]$\n\nIts determinant is $latex(var[\"B\"].doit().det()) = \\lambda^{3} - 4 \\lambda^{2} + 2 \\lambda + 4$\n\nFactor it: $latex(factor(var[\"B\"].doit().det())) = \\left(\\lambda - 2\\right) \\left(\\lambda^{2} - 2 \\lambda - 2\\right)$\n\nSolve for eigenvalues $latex(solve(var[\"B\"].doit().det())) = \\left[ 2, \\  1 - \\sqrt{3}, \\  1 + \\sqrt{3}\\right]$\n\nOr via:$latex(var[\"A\"].eigenvals()) = \\left\\{ 2 : 1, \\  1 - \\sqrt{3} : 1, \\  1 + \\sqrt{3} : 1\\right\\}$\n\nLet $\\lambda_1=2, \\lambda_2=1-\\sqrt{3}, \\lambda_3=1+\\sqrt{3}$\n\nSo $B_1=\\lambda_1\\begin{bmatrix}1 &0 &0 \\\\0 &1 &0 \\\\0 &0 &1 \\\\\\end{bmatrix}-\\begin{bmatrix}\t5 &6 &-3 \\\\\t-1 &0 &1 \\\\\t1 &2 &-1 \\\\\\end{bmatrix}=\\left[\\begin{matrix}-3 & -6 & 3\\\\1 & 2 & -1\\\\-1 & -2 & 3\\end{matrix}\\right]$\n\nAssign it: $B_1=\\left[\\begin{matrix}-3 & -6 & 3\\\\1 & 2 & -1\\\\-1 & -2 & 3\\end{matrix}\\right]$\n\nSimplify it by elementary row transformations:\n\n$latex(var[\"B_1\"].doit().rref()) = \\left( \\left[\\begin{matrix}1 & 2 & 0\\\\0 & 0 & 1\\\\0 & 0 & 0\\end{matrix}\\right], \\  \\left( 0, \\  2\\right)\\right)$\n\nFor the eigenvalue $\\lambda_1=2$, its one eigenvector is $\\xi_1=\\begin{pmatrix}-2\\\\1\\\\0\\end{pmatrix}$\n\nSo for the eigenvalue $\\lambda_1=2$ its all eigenvectors are $k_1\\xi_1 \\ (k_1\\neq 0, k_1\\in P)$\n\nIn a same way, all eigenvalues and eigenvector are\n\n$latex(var[\"A\"].eigenvects()) = \\left[ \\left( 2, \\  1, \\  \\left[ \\left[\\begin{matrix}-2\\\\1\\\\0\\end{matrix}\\right]\\right]\\right), \\  \\left( 1 - \\sqrt{3}, \\  1, \\  \\left[ \\left[\\begin{matrix}6 - 3 \\sqrt{3}\\\\-2 + \\sqrt{3}\\\\1\\end{matrix}\\right]\\right]\\right), \\  \\left( 1 + \\sqrt{3}, \\  1, \\  \\left[ \\left[\\begin{matrix}3 \\sqrt{3} + 6\\\\-2 - \\sqrt{3}\\\\1\\end{matrix}\\right]\\right]\\right)\\right]$"
+       }
+      }
+     ]
+    },
+    {
+     "title": "1.6 其他数据类型",
+     "slug": "16",
+     "description": "",
+     "status": "published",
+     "order": 6,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<a id=\"other_data_structures\"></a>\n## 1.6 其他数据类型\n\n[目录](#backup)"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<table class=\"docutils align-default\">\n<colgroup>\n<col style=\"width: 29%\">\n<col style=\"width: 71%\">\n</colgroup>\n<thead>\n<tr class=\"row-odd\"><th class=\"head\"><p>属性</p></th>\n<th class=\"head\"><p>值</p></th>\n</tr>\n</thead>\n<tbody>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">days</span></code></p></td>\n<td><p>-999999999 至 999999999 ，含999999999</p></td>\n</tr>\n<tr class=\"row-odd\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">seconds</span></code></p></td>\n<td><p>0 至 86399，包含86399</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">microseconds</span></code></p></td>\n<td><p>0 至 999999，包含999999</p></td>\n</tr>\n</tbody>\n</table>"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "### 数值类型实例"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<table><tr><th>int</th><th>long</th><th>float</th><th>complex</th></tr>\n<tr><td>10</td><td>51924361L</td><td>0.0</td><td>3.14j</td></tr>\n<tr><td>100</td><td>-0x19323L</td><td>15.20</td><td>45.j</td></tr>\n<tr><td>-786</td><td>0122L</td><td>-21.9</td><td>9.322e-36j</td></tr>\n<tr><td>080</td><td>0xDEFABCECBDAECBFBAEl</td><td>32.3e+18</td><td>.876j</td></tr>\n<tr><td>-0490</td><td>535633629843L</td><td>-90.</td><td>-.6545+0J</td></tr>\n<tr><td>-0x260</td><td>-052318172735L</td><td>-32.54e100</td><td>3e+26J</td></tr>\n<tr><td>0x69</td><td>-4721885298529L</td><td>70.2E-12</td><td>4.53e-7j</td></tr>\n</table>"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<table class=\"docutils align-default\">\n<colgroup>\n<col style=\"width: 41%\">\n<col style=\"width: 59%\">\n</colgroup>\n<thead>\n<tr class=\"row-odd\"><th class=\"head\"><p>运算</p></th>\n<th class=\"head\"><p>结果：</p></th>\n</tr>\n</thead>\n<tbody>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">+</span> <span class=\"pre\">t3</span></code></p></td>\n<td><p><em>t2</em> 和 <em>t3</em> 的和。 运算后 <em>t1</em>-<em>t2</em> == <em>t3</em> and <em>t1</em>-<em>t3</em> == <em>t2</em> 必为真值。(1)</p></td>\n</tr>\n<tr class=\"row-odd\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">-</span> <span class=\"pre\">t3</span></code></p></td>\n<td><p><em>t2</em> 减 <em>t3</em> 的差。 运算后 <em>t1</em> == <em>t2</em> - <em>t3</em> and <em>t2</em> == <em>t1</em> + <em>t3</em> 必为真值。 (1)(6)</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">*</span> <span class=\"pre\">i</span> <span class=\"pre\">or</span> <span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">i</span> <span class=\"pre\">*</span> <span class=\"pre\">t2</span></code></p></td>\n<td><p>乘以一个整数。运算后假如 <code class=\"docutils literal notranslate\"><span class=\"pre\">i</span> <span class=\"pre\">!=</span> <span class=\"pre\">0</span></code> 则 <em>t1</em> // i == <em>t2</em> 必为真值。</p></td>\n</tr>\n<tr class=\"row-odd\"><td></td>\n<td><p>In general, <em>t1</em> * i == <em>t1</em> * (i-1) + <em>t1</em>\nis true. (1)</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">*</span> <span class=\"pre\">f</span> <span class=\"pre\">or</span> <span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">f</span> <span class=\"pre\">*</span> <span class=\"pre\">t2</span></code></p></td>\n<td><p>乘以一个浮点数，结果会被舍入到 timedelta 最接近的整数倍。 精度使用四舍五偶入奇不入规则。</p></td>\n</tr>\n<tr class=\"row-odd\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">f</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">/</span> <span class=\"pre\">t3</span></code></p></td>\n<td><p>总时间 <em>t2</em> 除以间隔单位 <em>t3</em> (3)。 返回一个 <a class=\"reference internal\" href=\"functions.html#float\" title=\"float\"><code class=\"xref py py-class docutils literal notranslate\"><span class=\"pre\">float</span></code></a> 对象。</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">/</span> <span class=\"pre\">f</span> <span class=\"pre\">or</span> <span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">/</span> <span class=\"pre\">i</span></code></p></td>\n<td><p>除以一个浮点数或整数。 结果会被舍入到 timedelta 最接近的整数倍。 精度使用四舍五偶入奇不入规则。</p></td>\n</tr>\n<tr class=\"row-odd\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">//</span> <span class=\"pre\">i</span></code> or\n<code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">//</span> <span class=\"pre\">t3</span></code></p></td>\n<td><p>计算底数，其余部分（如果有）将被丢弃。在第二种情况下，将返回整数。 （3）</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">t1</span> <span class=\"pre\">=</span> <span class=\"pre\">t2</span> <span class=\"pre\">%</span> <span class=\"pre\">t3</span></code></p></td>\n<td><p>余数为一个 <a class=\"reference internal\" href=\"#datetime.timedelta\" title=\"datetime.timedelta\"><code class=\"xref py py-class docutils literal notranslate\"><span class=\"pre\">timedelta</span></code></a> 对象。(3)</p></td>\n</tr>\n<tr class=\"row-odd\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">q,</span> <span class=\"pre\">r</span> <span class=\"pre\">=</span> <span class=\"pre\">divmod(t1,</span> <span class=\"pre\">t2)</span></code></p></td>\n<td><p>通过 : <code class=\"docutils literal notranslate\"><span class=\"pre\">q</span> <span class=\"pre\">=</span> <span class=\"pre\">t1</span> <span class=\"pre\">//</span> <span class=\"pre\">t2</span></code> (3) and <code class=\"docutils literal notranslate\"><span class=\"pre\">r</span> <span class=\"pre\">=</span> <span class=\"pre\">t1</span> <span class=\"pre\">%</span> <span class=\"pre\">t2</span></code> 计算出商和余数。q是一个整数，r是一个 <a class=\"reference internal\" href=\"#datetime.timedelta\" title=\"datetime.timedelta\"><code class=\"xref py py-class docutils literal notranslate\"><span class=\"pre\">timedelta</span></code></a> 对象。</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">+t1</span></code></p></td>\n<td><p>返回一个相同数值的 <a class=\"reference internal\" href=\"#datetime.timedelta\" title=\"datetime.timedelta\"><code class=\"xref py py-class docutils literal notranslate\"><span class=\"pre\">timedelta</span></code></a> 对象。</p></td>\n</tr>\n<tr class=\"row-odd\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">-t1</span></code></p></td>\n<td><p>等价于 <a class=\"reference internal\" href=\"#datetime.timedelta\" title=\"datetime.timedelta\"><code class=\"xref py py-class docutils literal notranslate\"><span class=\"pre\">timedelta</span></code></a>(-<em>t1.days</em>, -<em>t1.seconds</em>, -<em>t1.microseconds</em>), 和 <em>t1</em>* -1. (1)(4)</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">abs(t)</span></code></p></td>\n<td><p>当 <code class=\"docutils literal notranslate\"><span class=\"pre\">t.days</span> <span class=\"pre\">&gt;=</span> <span class=\"pre\">0``时等于</span> <span class=\"pre\">+\\</span> <span class=\"pre\">*t*,</span> <span class=\"pre\">当</span> <span class=\"pre\">``t.days</span> <span class=\"pre\">&lt;</span> <span class=\"pre\">0</span></code> 时 -<em>t</em> 。 (2)</p></td>\n</tr>\n<tr class=\"row-odd\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">str(t)</span></code></p></td>\n<td><p>返回一个形如 <code class=\"docutils literal notranslate\"><span class=\"pre\">[D</span> <span class=\"pre\">day[s],</span> <span class=\"pre\">][H]H:MM:SS[.UUUUUU]</span></code> 的字符串，当 <code class=\"docutils literal notranslate\"><span class=\"pre\">t</span></code> 为负数的时候，  D 也为负数。 (5)</p></td>\n</tr>\n<tr class=\"row-even\"><td><p><code class=\"docutils literal notranslate\"><span class=\"pre\">repr(t)</span></code></p></td>\n<td><p>返回一个 <a class=\"reference internal\" href=\"#datetime.timedelta\" title=\"datetime.timedelta\"><code class=\"xref py py-class docutils literal notranslate\"><span class=\"pre\">timedelta</span></code></a> 对象的字符串表示形式，作为附带正规属性值的构造器调用。</p></td>\n</tr>\n</tbody>\n</table>"
+       }
+      }
+     ]
+    },
+    {
+     "title": "1.7 Algebra数学公式编辑",
+     "slug": "17-algebra",
+     "description": "",
+     "status": "published",
+     "order": 7,
+     "duration_minutes": 15,
+     "cells": [
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "<a id=\"algebra_calcu\"></a>\n## 1.7 Algebra数学公式编辑\n在jupyter notebook进行Algebra数学公式编辑\n使用下划线_表示下标，使用^表示上标: $X={\\ x}^{a} \nd\\varPsi = \\int_{a}^{b} \\ x_i \\,d\\alpha $\n\n[目录](#backup) "
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "import sympy\nfrom sympy import symbols\nfrom sympy import solve\nfrom sympy import simplify\nx= symbols('x')\nexpr = x**2 + 3*x + 1\nsol = solve(expr, x)\nprint(sol)\nsimplify(x**2 + 2*x + 1)",
+        "output": "ImportError: __import__ not found\n\nTraceback (most recent call last):\n  File \"C:\\VSWork\\TeachingSpace\\apps\\code_runner\\executor.py\", line 152, in _execute_restricted\n    exec(code, namespace)\n    ~~~~^^^^^^^^^^^^^^^^^\n  File \"<string>\", line 1, in <module>\nImportError: __import__ not found\n",
+        "execution_count": 2,
+        "status": "error",
+        "execution_time_ms": 0.41961669921875
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "from sympy import *\nx, y, z = symbols('x y z')\n#init_printing(use_unicode=True)\n\nexpand((x + 1)**2)\n",
+        "output": "ImportError: __import__ not found\n\nTraceback (most recent call last):\n  File \"C:\\VSWork\\TeachingSpace\\apps\\code_runner\\executor.py\", line 152, in _execute_restricted\n    exec(code, namespace)\n    ~~~~^^^^^^^^^^^^^^^^^\n  File \"<string>\", line 1, in <module>\nImportError: __import__ not found\n",
+        "execution_count": 7,
+        "status": "error",
+        "execution_time_ms": 0.396728515625
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "factor(x**3 - x**2 + x - 1)\n",
+        "output": "(x - 1)*(x**2 + 1)",
+        "execution_count": 6
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "\nfactor(x**2*z + 4*x*y*z + 4*y**2*z)",
+        "output": "z*(x + 2*y)**2",
+        "execution_count": 7
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "expand((cos(x) + sin(x))**2)\n",
+        "output": "sin(x)**2 + 2*sin(x)*cos(x) + cos(x)**2",
+        "execution_count": 8
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "\nfactor(cos(x)**2 + 2*cos(x)*sin(x) + sin(x)**2)",
+        "output": "(sin(x) + cos(x))**2",
+        "execution_count": 9
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "expr = x*y + x - 3 + 2*x**2 - z*x**2 + x**3+10*x**2\nsimplify(expr)\n",
+        "output": "x**3 - x**2*z + 12*x**2 + x*y + x - 3",
+        "execution_count": 12
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "collected_expr = collect(expr, x)\ncollected_expr",
+        "output": "x**3 + x**2*(12 - z) + x*(y + 1) - 3",
+        "execution_count": 13
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "collected_expr.coeff(x, 2)",
+        "output": "12 - z",
+        "execution_count": 14
+       }
+      },
+      {
+       "cell_type": "code",
+       "data": {
+        "source": "import sympy\ndir(sympy)  ",
+        "output": "ImportError: __import__ not found\n\nTraceback (most recent call last):\n  File \"C:\\VSWork\\TeachingSpace\\apps\\code_runner\\executor.py\", line 173, in _execute_restricted\n    exec(code, namespace)\n    ~~~~^^^^^^^^^^^^^^^^^\n  File \"<string>\", line 1, in <module>\nImportError: __import__ not found\n",
+        "execution_count": 1,
+        "status": "error",
+        "execution_time_ms": 0.40459632873535156
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "##### 定理证明\n可以用其他定理证明\n$\\lim_{n \\to \\infty} |a_n - b_n| = |\\lim_{n \\to \\infty} a_n - \\lim_{n \\to \\infty} b(n)|$\n吗？"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "证明:$\\exists \\{X_n\\} \\subset \\mathring{U} (X_0),\\{x_n\\}->x_0 使得\\lim_{n \\to x_0} F(x_n) = F(x) \\Rightarrow \\lim_{x \\to x_0} F(x_0) = F(x_0) $\n"
+       }
+      },
+      {
+       "cell_type": "text",
+       "data": {
+        "markdown": "求极限$\\lim_{n \\to \\infty} \\frac{ln(2n+1)}{n}$   \n1) 首先，我们可以观察到这是一个 $\\frac{\\infty}{\\infty}$ 型的不定式，因为当 $n \\to \\infty$ 时，分子和分母都趋向于无穷大。\n\n2) 在这种情况下，我们可以应用洛必达法则。但是，直接应用洛必达法则会使问题变得复杂。因此，我们可以先进行一些代数变换。\n\n3) 我们可以将分子 $\\ln(2n+1)$ 改写为 $\\ln(2n(1+\\frac{1}{2n}))$：\n\n   $\\lim{n \\to \\infty} \\frac{\\ln(2n+1)}{n} = \\lim{n \\to \\infty} \\frac{\\ln(2n(1+\\frac{1}{2n}))}{n}$\n\n4) 使用对数的性质，我们可以将其分解：\n\n   $= \\lim_{n \\to \\infty} \\frac{\\ln(2n) + \\ln(1+\\frac{1}{2n})}{n}$\n\n5) 进一步分解：\n\n   $= \\lim_{n \\to \\infty} (\\frac{\\ln(2n)}{n} + \\frac{\\ln(1+\\frac{1}{2n})}{n})$\n\n6) 对于第一项 $\\frac{\\ln(2n)}{n}$：\n\n   $\\frac{\\ln(2n)}{n} = \\frac{\\ln(2) + \\ln(n)}{n} = \\frac{\\ln(2)}{n} + \\frac{\\ln(n)}{n}$\n\n   当 $n \\to \\infty$ 时，$\\frac{\\ln(2)}{n} \\to 0$，而 $\\frac{\\ln(n)}{n} \\to 0$（这是一个著名的极限结果）。\n\n7) 对于第二项 $\\frac{\\ln(1+\\frac{1}{2n})}{n}$：\n\n   当 $n \\to \\infty$ 时，$\\frac{1}{2n} \\to 0$，所以我们可以使用近似 $\\ln(1+x) \\approx x$ （当 $x$ 接近 0 时）。\n\n   因此，$\\frac{\\ln(1+\\frac{1}{2n})}{n} \\approx \\frac{\\frac{1}{2n}}{n} = \\frac{1}{2n^2} \\to 0$ 当 $n \\to \\infty$。\n\n8) 综合以上结果：\n\n   $\\lim{n \\to \\infty} \\frac{\\ln(2n+1)}{n} = \\lim{n \\to \\infty} (\\frac{\\ln(2n)}{n} + \\frac{\\ln(1+\\frac{1}{2n})}{n}) = 0 + 0 = 0$\n\n结论\n因此，我们证明了 $\\lim_{n \\to \\infty} \\frac{\\ln(2n+1)}{n} = 0$"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "knowledge_points": []
+}
