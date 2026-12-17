@@ -246,7 +246,7 @@ class ExamSkill(Skill):
         # 2026-12-17 实测：要求 5 编程题只出 1 题，其余 4 题静默消失。
         max_tokens = self.params['max_tokens']
         if q_type == 'code':
-            max_tokens = max(max_tokens, self.params.get('code_max_tokens', 5000))
+            max_tokens = max(max_tokens, self.params.get('code_max_tokens', 8000))
         elif q_type == 'essay':
             max_tokens = max(max_tokens, self.params.get('essay_max_tokens', 1600))
 
