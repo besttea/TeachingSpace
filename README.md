@@ -69,6 +69,16 @@ celery -A config worker -l info
 docker compose up -d
 ```
 
+**共享课程一键部署**（仓库自带 seed 数据包，clone 即可复现课程）：
+
+```bash
+# 导出本地已发布课程 + 媒体到 seed_data/（提交进仓库供他人下载）
+python manage.py export_course_data --settings=config.settings.development
+
+# 从 seed_data/ 一键部署课程（幂等重建；绝不创建用户，挂到既有教师名下）
+python manage.py load_course_data --instructor <教师用户名> --settings=config.settings.development
+```
+
 ## 🧪 测试与质量
 
 ```bash

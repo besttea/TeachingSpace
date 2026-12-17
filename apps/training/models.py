@@ -3,6 +3,10 @@ from django.conf import settings
 from django.utils.text import slugify
 from apps.learning.models import Course, KnowledgePoint
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class Exercise(models.Model):
     """Coding exercise/challenge"""
@@ -201,6 +205,7 @@ class Submission(models.Model):
         except Exception as e:
             self.status = 'error'
             self.error_message = str(e)
+            logger.exception('grade() failed for submission %s', self.pk)
 
         self.save()
         return self.status

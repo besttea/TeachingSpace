@@ -15,20 +15,40 @@ except ImportError:
 
 
 def _grade(submission_id: int):
+    import time
+
     from .models import Submission
 
-    submission = Submission.objects.filter(pk=submission_id).first()
-    if submission is None:
-        return None
-    result = submission.grade()
+    # SQLite 只有一个写者：两个学生同时交卷/判分时，另一个任务可能撞上
+    # "database is locked"（grade() 会把它吞成 status='error'）。
+    # 锁是暂时的，退避重试即可（2026-12-17 实测并发两次交卷中招一次）。
+    submission = None
+    for attempt in range(3):
+        submission = Submission.objects.filter(pk=submission_id).first()
+        if submission is None:
+            return None
+        result = submission.grade()
+        if not (submission.status == 'error'
+                and 'locked' in (submission.error_message or '').lower()):
+            break
+        if attempt < 2:
+            time.sleep(1.5 * (attempt + 1))
+            Submission.objects.filter(pk=submission_id).update(
+                status='pending', error_message='')
+
     # 知识点训练统计（用户需求：训练次数/训练成果落库）——判分完成后
-    # 累计一次训练，通过时训练成果 +1
-    from .kp_stats import record_practice
-    kp_ids = list(submission.exercise.knowledge_points
-                  .values_list('id', flat=True))
-    if kp_ids:
-        record_practice(submission.student, kp_ids,
-                        passed=submission.status == 'passed')
+    # 累计一次训练，通过时训练成果 +1。统计失败不该把判分结果顶掉。
+    try:
+        from .kp_stats import record_practice
+        kp_ids = list(submission.exercise.knowledge_points
+                      .values_list('id', flat=True))
+        if kp_ids:
+            record_practice(submission.student, kp_ids,
+                            passed=submission.status == 'passed')
+    except Exception as exc:  # pragma: no cover — 统计是附加项
+        import logging
+        logging.getLogger(__name__).warning(
+            'record_practice failed for submission %s: %s', submission_id, exc)
     return result
 
 
