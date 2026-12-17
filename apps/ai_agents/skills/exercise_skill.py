@@ -85,6 +85,36 @@ class ExerciseSkill(Skill):
             payload.get('solution_code', ''), payload.get('test_cases', []))
         return ok, message, detail
 
+    def _call_worker(self, prompt):
+        """调 worker 生成 JSON；空响应/被截断时重试（默认 2 次）。
+
+        2026-12-17：max_tokens=1500 时推理模型常常耗尽预算，harness 抛
+        「模型未返回文本内容」，直接失败丢题。
+        """
+        attempts = max(1, int(self.params.get('max_attempts', 2)))
+        last_error = None
+        for attempt in range(attempts):
+            try:
+                result = HarnessCore.call(
+                    prompt, role='worker',
+                    system_prompt='You are an expert Python coding interviewer. JSON only.',
+                    temperature=self.params['temperature'],
+                    max_tokens=self.params['max_tokens'], json_mode=True)
+            except Exception as e:
+                last_error = e
+                logger.warning('exercise worker failed (attempt %d/%d): %s',
+                               attempt + 1, attempts, e)
+                continue
+            if isinstance(result, list):
+                result = result[0] if result else {}
+            if isinstance(result, dict) and result:
+                return result
+            logger.warning('exercise worker returned empty (attempt %d/%d)',
+                           attempt + 1, attempts)
+        if last_error is not None:
+            raise last_error
+        return {}
+
     def _generate(self, topic, difficulty, existing) -> dict:
         prompt = (
             f"Create a Python coding exercise on {topic} for {difficulty} level.\n"
@@ -92,14 +122,7 @@ class ExerciseSkill(Skill):
             f"that PASSES all test cases; ≥3 edge-case test cases; 3 progressive "
             f"hints.\n\n{_CONTRACT}"
             f"{_existing_context(existing)}")
-        result = HarnessCore.call(
-            prompt, role='worker',
-            system_prompt='You are an expert Python coding interviewer. JSON only.',
-            temperature=self.params['temperature'],
-            max_tokens=self.params['max_tokens'], json_mode=True)
-        if isinstance(result, list):
-            result = result[0] if result else {}
-        return result
+        return self._call_worker(prompt)
 
     def _fix(self, previous, feedback) -> dict:
         prompt = (
@@ -107,14 +130,7 @@ class ExerciseSkill(Skill):
             f"{feedback}\n\nPrevious draft:\n{json.dumps(previous, ensure_ascii=False)[:3000]}"
             f"\n\nFix it so solution_code passes ALL test_cases. Return the corrected "
             f"full JSON.\n\n{_CONTRACT}")
-        result = HarnessCore.call(
-            prompt, role='worker',
-            system_prompt='You are an expert Python coding interviewer. JSON only.',
-            temperature=self.params['temperature'],
-            max_tokens=self.params['max_tokens'], json_mode=True)
-        if isinstance(result, list):
-            result = result[0] if result else {}
-        return result
+        return self._call_worker(prompt)
 
     def is_duplicate(self, exercise: dict, existing: list) -> bool:
         """Near-duplicate check against already-accepted exercises (batch)."""

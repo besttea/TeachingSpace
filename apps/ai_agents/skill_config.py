@@ -37,7 +37,11 @@ DEFAULTS = {
     },
     'exercise_generation': {
         'temperature': 0.2,
-        'max_tokens': 1500,
+        # 1500 常常不够（description + starter + solution + 多个 test_cases +
+        # 3 条 hints 的 JSON，推理模型还会先花思考预算）→ 截断后 harness 拿不到
+        # 完整 JSON。2026-12-17 实测：20 个主题里 6 个被截断报「未返回文本内容」。
+        'max_tokens': 4000,
+        'max_attempts': 2,       # 空响应/截断时重试次数
         'max_fix_attempts': 2,   # sandbox-feedback regeneration loop
         'validate_code': True,
         'dedup_enabled': True,
