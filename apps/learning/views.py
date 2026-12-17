@@ -1803,10 +1803,15 @@ def mark_lesson_complete(request, pk):
         )
 
         progress.mark_complete()
+        # mark_complete() 更新的是 progress.enrollment 那份实例，本视图里的
+        # enrollment 仍是旧值（原来会返回 0.00 的假进度）——刷一下再读。
+        enrollment.refresh_from_db()
 
         return JsonResponse({
             'success': True,
-            'course_progress': enrollment.progress_percentage
+            # float() 保持旧契约（此前新进度对象同一个实例时返回的就是 float 100.0，
+            # 直接给 Decimal 会被 DjangoJSONEncoder 序列化成字符串 "100.00"）
+            'course_progress': float(enrollment.progress_percentage)
         })
 
     except Http404:
