@@ -443,6 +443,7 @@ python manage.py import_exam_questions --exam-id 2 --file exam.json      # 导�
 
 # —— 笔记本导入导出 ——
 python manage.py export_notebook --lesson-id 1 --format pdf               # json/md/pdf/ipynb
+python manage.py export_notebook --lesson-id 1 --format pdf-prince --output 讲义.pdf   # HTML+Prince 排版 PDF（保留 Markdown/CJK/表格，需装 Prince）
 python manage.py import_notebook --file notebook.json --course-id 1
 
 # —— 素材 ——

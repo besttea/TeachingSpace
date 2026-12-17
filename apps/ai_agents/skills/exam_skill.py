@@ -128,12 +128,14 @@ class ExamSkill(Skill):
 
         if specs:
             # ---- Spec mode: expand the explicit plan into the type list ----
+            spec_mode = True
             types = []
             points_by_index = []
             for spec in specs:
                 types.extend([spec['type']] * spec['count'])
                 points_by_index.extend([spec['points']] * spec['count'])
         else:
+            spec_mode = False
             # ---- Phase 1 (planner): question type distribution ----
             try:
                 plan = HarnessCore.call(
@@ -147,6 +149,15 @@ class ExamSkill(Skill):
                 types = ['multiple_choice'] * max(1, count - 2) + ['code', 'essay']
             points_by_index = []
         types = [t for t in types[:count] if t in _TYPE_CONTRACTS]
+        if not spec_mode and len(types) < count:
+            # 规划模型偶发被输出预算截断，返回的题型数组短于要求——
+            # 用户反馈「只能生成 10 道题」：用默认配比补齐，绝不静默少出题。
+            # 规范模式不补齐：教师显式配置的题型/数量必须严格遵循。
+            logger.warning('planner returned %d/%d types — topping up with '
+                           'the default mix', len(types), count)
+            fallback = (['multiple_choice'] * max(1, count - 2)
+                        + ['code', 'essay'])
+            types = types + fallback[len(types):]
 
         # ---- Phase 2 (worker): one short request per question ----
         # Knowledge-point-driven distribution: questions cycle through the

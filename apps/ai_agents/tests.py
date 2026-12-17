@@ -372,6 +372,26 @@ class SkillPipelineTests(TestCase):
             self.assertEqual(call.call_args_list[0].kwargs['role'], 'planner')
             self.assertEqual(call.call_args_list[1].kwargs['role'], 'worker')
 
+    def test_exam_skill_tops_up_truncated_plan(self):
+        """规划模型被输出预算截断（只返回 10 个题型）时，补齐到要求的
+        count——用户反馈「生成试卷只能生成 10 道题」。"""
+        from unittest import mock as _mock
+        from .skills import ExamSkill
+
+        # planner 只给 10 个题型；30 次 worker 调用都返回合法选择题
+        responses = [{'types': ['multiple_choice'] * 10}]
+        responses += [{'type': 'multiple_choice', 'text': f'Q{i}', 'points': 5,
+                       'options': {'A': '1', 'B': '2'}, 'correct_answer': 'A'}
+                      for i in range(30)]
+        with _mock.patch('apps.ai_agents.skills.exam_skill.HarnessCore.call',
+                         side_effect=responses) as call:
+            result = ExamSkill().run('Python', 'beginner', count=30)
+        self.assertEqual(len(result['questions']), 30)
+        self.assertEqual(call.call_count, 31)  # 1 planner + 30 worker
+        # 补齐段使用默认配比：末尾必含一道 code 与一道 essay 的 worker 请求
+        self.assertIn('code', call.call_args_list[-2].args[0])
+        self.assertIn('essay', call.call_args_list[-1].args[0])
+
 
 class LoggerHygieneTests(SimpleTestCase):
     """Static guard: modules referencing `logger` must define it.

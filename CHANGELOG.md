@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.6] - 2026-12-02
 
+### Fixed (AI 生成试卷只能生成 10 道题 — 用户反馈)
+- **根因**：题型分布规划模型的 `plan_max_tokens=300`——30 道题的题型数组（~300+ token）被输出预算截断，只回来 ~10 个条目，后续逐题生成就只做 10 道
+- **修复**：① `exam_generation.plan_max_tokens` 300 → **2000**；② **防御性补齐**——规划返回的题型数 < 要求数时用默认配比（选择为主 + 末尾 code/essay）补齐，绝不静默少出题；**规范模式（教师显式配置题型分值）不补齐**，严格遵循配置
+- 测试：规划只返回 10 个题型、要求 30 道 → 仍生成 30 道（1 次 planner + 30 次 worker、补齐段含 code/essay）
+
+### Added (Prince HTML→PDF 导出 — 用户「prince 已安装但 princexml 无法使用」)
+- **根因**：Prince 的可执行文件名是 **`prince.exe`**（`princexml` 是 2011 年前的旧名），且不在 PATH——已定位本机 `C:\Program Files\Prince\engine\bin\prince.exe`（Prince 17，非商用许可）
+- **`export_notebook --format pdf-prince`**：单元单元格渲染为完整 HTML（Markdown 排版 + 代码块/输出 + 图片 + A4 打印样式/页码）→ Prince 引擎转 PDF；`PRINCE_BIN` 环境变量可指定完整命令（含参数）；未找到引擎时给出「prince.exe 加入 PATH」的明确指引并提示可回退 reportlab 版 `--format pdf`
+- 真实引擎冒烟通过（单元 332 → 192KB PDF）；测试 4 个（env 发现/伪脚本调用参数/缺失提示/HTML 转义与渲染），快速测试 865 → 869
+
 ### Fixed (安全评审整改批次 — P0/P1/P2，按建议顺序执行)
 - **P1-6 Celery 任务发现（生产丢任务根因）**：发现延迟到 `worker_process_init` 使主进程注册表为空，生产 worker 把全部任务当 unregistered 丢弃——改为 `worker_init`（主进程）+ 子进程幂等兜底，并按 INSTALLED_APPS **显式强制发现**（Celery 惰性 fixup 的 `import_modules` 信号在 worker_init 之前就已触发，接上去永远不会执行）；12 个项目任务已验证入主进程注册表
 - **P0-1 登录限流接入注册表**：登录限流本就存在（用户名+IP、5 次、15 分钟，T4 有测试）——评审误判；本次把它接入 `ENDPOINT_DEFAULTS['login_attempt']`，参数设置页限流卡可覆盖（含窗口），锁定提示随生效窗口动态显示

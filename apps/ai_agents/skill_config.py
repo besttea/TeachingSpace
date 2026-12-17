@@ -24,7 +24,7 @@ DEFAULTS = {
     'exam_generation': {
         # phase 1 (planner): question type distribution
         'plan_temperature': 0.2,
-        'plan_max_tokens': 300,
+        'plan_max_tokens': 2000,  # 30 题题型数组需 ~300+ token；300 会被截断（用户反馈「只能生成10道题」）
         # phase 2 (worker): one request per question
         'temperature': 0.2,
         'max_tokens': 1200,
