@@ -239,17 +239,37 @@ class ExamSkill(Skill):
                 f'(ground your question in these — reuse their STYLE and '
                 f'coverage, but do NOT copy them verbatim):\n{bank_material}')
         prompt += _already_generated_context(existing)
-        try:
-            result = HarnessCore.call(
-                prompt, role='worker', system_prompt=_QUESTION_SYSTEM,
-                temperature=self.params['temperature'],
-                max_tokens=self.params['max_tokens'], json_mode=True)
-        except Exception as e:
-            logger.warning('question %d (%s) failed: %s', index, q_type, e)
-            return {}
-        if isinstance(result, list):
-            result = result[0] if result else {}
-        return result if isinstance(result, dict) else {}
+
+        # 代码题/简答题的 JSON 体积远大于选择/判断（solution_code + test_cases
+        # 或 rubric + sample_answer）；worker 默认 max_tokens=1200 会被输出
+        # 预算截断 → harness 拿不到文本 → 之前直接返回 {} 静默丢题。
+        # 2026-12-17 实测：要求 5 编程题只出 1 题，其余 4 题静默消失。
+        max_tokens = self.params['max_tokens']
+        if q_type == 'code':
+            max_tokens = max(max_tokens, self.params.get('code_max_tokens', 5000))
+        elif q_type == 'essay':
+            max_tokens = max(max_tokens, self.params.get('essay_max_tokens', 1600))
+
+        # 调用失败（空响应/JSON 截断）重试一次再放弃——绝不能静默少题：
+        # 规范模式下教师显式配置的数量必须满足。
+        attempts = max(1, int(self.params.get('worker_max_attempts', 2)))
+        for attempt in range(attempts):
+            try:
+                result = HarnessCore.call(
+                    prompt, role='worker', system_prompt=_QUESTION_SYSTEM,
+                    temperature=self.params['temperature'],
+                    max_tokens=max_tokens, json_mode=True)
+            except Exception as e:
+                logger.warning('question %d (%s) failed (attempt %d/%d): %s',
+                               index, q_type, attempt + 1, attempts, e)
+                continue
+            if isinstance(result, list):
+                result = result[0] if result else {}
+            if isinstance(result, dict) and result:
+                return result
+            logger.warning('question %d (%s) returned empty (attempt %d/%d)',
+                           index, q_type, attempt + 1, attempts)
+        return {}
 
     def _validate_code(self, question) -> tuple[bool, str]:
         if not self.params['validate_code']:

@@ -47,10 +47,15 @@ class SpecsSetup(TestCase):
 
 
 class SkillSpecModeTests(SpecsSetup):
+    # 一个最小有效题目：worker 空响应会触发重试（exam_skill 2026-12-17），
+    # 这里的断言只关心规划/点数/调用次数，所以让每次调用都直接返回有效题。
+    _VALID_Q = {'type': 'multiple_choice', 'text': 'Q', 'points': 4,
+                'options': {'A': '1', 'B': '2'}, 'correct_answer': 'A'}
+
     def test_spec_mode_skips_planner_and_forces_points(self):
         from apps.ai_agents.skills import ExamSkill
         with mock.patch('apps.ai_agents.harness.HarnessCore.call',
-                        return_value={}) as call:
+                        return_value=dict(self._VALID_Q)) as call:
             ExamSkill().run(
                 '列表', 'intermediate', 30,
                 question_specs=[
@@ -68,7 +73,7 @@ class SkillSpecModeTests(SpecsSetup):
     def test_spec_normalization_drops_invalid_rows(self):
         from apps.ai_agents.skills import ExamSkill
         with mock.patch('apps.ai_agents.harness.HarnessCore.call',
-                        return_value={}) as call:
+                        return_value=dict(self._VALID_Q)) as call:
             ExamSkill().run(
                 '列表', 'intermediate', 30,
                 question_specs=[
