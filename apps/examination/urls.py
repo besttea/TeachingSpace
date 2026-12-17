@@ -31,6 +31,7 @@ urlpatterns = [
     path('api/<int:pk>/ai-grade-all/', views.exam_ai_grade_all, name='exam-ai-grade-all'),
     path('api/<int:pk>/ai-grade-status/', views.exam_ai_grade_status, name='exam-ai-grade-status'),
     path('manage/questions/<int:pk>/edit/', views.question_edit, name='question-edit'),
+    path('manage/<int:exam_id>/questions/create/', views.question_create, name='question-create'),
     path('<int:pk>/', views.ExamDetailView.as_view(), name='exam-detail'),
 
     # Exam taking flow

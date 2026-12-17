@@ -101,11 +101,23 @@
                     <i class="bi bi-pencil"></i> 编辑
                 </a>
                 {% endif %}
-                {% if exam.question_count == 0 %}
+                {% if not exam.is_published %}
                 <button class="btn btn-sm btn-outline-dark"
-                        onclick="aiGenerateFlow({{ exam.id }}, '{{ exam.title|escapejs }}', {{ exam_specs|stat_get:exam.id|default:"[]" }})">
-                    <i class="bi bi-stars"></i> AI 生成题目
+                        onclick="aiGenerateFlow({{ exam.id }}, '{{ exam.title|escapejs }}', {{ exam_specs|stat_get:exam.id|default:"[]" }}, {{ exam.question_count }})">
+                    <i class="bi bi-stars"></i> {% if exam.question_count > 0 %}重新生成{% else %}AI 生成题目{% endif %}
                 </button>
+                <div class="btn-group">
+                    <button class="btn btn-sm btn-outline-success dropdown-toggle" data-bs-toggle="dropdown"
+                            title="手动添加一道题目">
+                        <i class="bi bi-plus-lg"></i> 添加题目
+                    </button>
+                    <ul class="dropdown-menu">
+                        <li><a class="dropdown-item" href="{% url 'examination:question-create' exam.id %}?type=multiple_choice">选择题</a></li>
+                        <li><a class="dropdown-item" href="{% url 'examination:question-create' exam.id %}?type=true_false">判断题</a></li>
+                        <li><a class="dropdown-item" href="{% url 'examination:question-create' exam.id %}?type=code">编程题</a></li>
+                        <li><a class="dropdown-item" href="{% url 'examination:question-create' exam.id %}?type=essay">简答题</a></li>
+                    </ul>
+                </div>
                 {% endif %}
                 <a href="{% url 'examination:exam-review' exam.id %}" class="btn btn-sm btn-outline-info"
                    title="评阅待批改的简答题">
@@ -294,9 +306,17 @@
 
     // AI 生成整卷（skill 模式：知识点勾选 → 题型分布 → 逐题生成 → 沙箱验证）
     let aiGenExamId = null;
+    let aiGenReplace = false;
 
-    async function aiGenerateFlow(examId, examTitle, specsJson) {
+    async function aiGenerateFlow(examId, examTitle, specsJson, questionCount) {
         aiGenExamId = examId;
+        aiGenReplace = false;
+        if (questionCount > 0) {
+            if (!confirm(`重新生成会清空现有 ${questionCount} 道题（不可恢复），确定？`)) {
+                return;
+            }
+            aiGenReplace = true;
+        }
         document.getElementById('aiGenExamTitle').textContent = '考试：' + examTitle;
         document.getElementById('aiGenCount').value = {{ default_question_count|default:10 }};
         document.getElementById('aiGenDifficulty').value = 'intermediate';
@@ -385,6 +405,7 @@
                     difficulty: difficulty,
                     knowledge_point_ids: selectedKpIds(),
                     question_specs: collectSpecs(),
+                    replace: aiGenReplace,
                 })
             });
             const data = await resp.json();

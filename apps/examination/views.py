@@ -822,12 +822,6 @@ def exam_ai_generate(request, pk):
     if not (request.user == exam.created_by or request.user.is_staff):
         return JsonResponse({'success': False, 'error': 'Permission denied'}, status=403)
 
-    if exam.questions.exists():
-        return JsonResponse({
-            'success': False,
-            'error': '该考试已有题目。请新建一个空考试，或清空后再生成'
-        }, status=400)
-
     try:
         data = json.loads(request.body or '{}')
         count = int(data.get('count', 10))
@@ -835,8 +829,24 @@ def exam_ai_generate(request, pk):
         topic = (data.get('topic') or '').strip()
         kp_ids = data.get('knowledge_point_ids')
         raw_specs = data.get('question_specs')
+        replace = bool(data.get('replace'))
     except (TypeError, ValueError):
         return JsonResponse({'success': False, 'error': '参数无效'}, status=400)
+
+    if exam.questions.exists():
+        # 重新生成（用户要求：生成后可用 AI 重来，而非一次性）——需显式
+        # replace 标记；已发布考试必须先下线（防止进行中的尝试失效）。
+        if not replace:
+            return JsonResponse({
+                'success': False,
+                'error': '该考试已有题目。请新建一个空考试，或勾选「重新生成」（会清空现有题目）'
+            }, status=400)
+        if exam.is_published:
+            return JsonResponse({
+                'success': False,
+                'error': '已发布的考试不能重新生成——请先「下线」再操作'
+            }, status=400)
+        exam.questions.all().delete()  # 级联删除题型行
 
     from apps.ai_agents.skill_config import skill_params
     count = max(1, min(count, skill_params('exam_generation')['max_questions']))
@@ -1460,6 +1470,128 @@ def exam_review_grade(request, pk):
 
 
 @login_required
+def question_create(request, exam_id):
+    """Manual question creation form (exam creator/staff) — all four types.
+
+    用户要求（2026-12-17）：生成试卷后应能继续「编辑添加」——本视图提供
+    手动逐题添加；草稿考试可用（已发布需先下线，与编辑规则一致）。
+    """
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not (request.user == exam.created_by or request.user.is_staff):
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+    if exam.is_published:
+        messages.error(request, '已发布的考试不能直接添加题目——请先「下线」再操作')
+        return redirect('examination:exam-manage')
+
+    from .models import (CodeQuestion, EssayQuestion,
+                         MultipleChoiceQuestion, Question, TrueFalseQuestion)
+
+    q_type = (request.GET.get('type') or request.POST.get('question_type')
+              or 'multiple_choice')
+    if q_type not in dict(Question.QUESTION_TYPES):
+        q_type = 'multiple_choice'
+
+    if request.method == 'POST':
+        import json as _json
+
+        updated = {
+            'type': q_type,  # validate_code_question 按该键判断是否代码题
+            'text': (request.POST.get('text') or '').strip(),
+            'points': int(request.POST.get('points') or 5),
+        }
+        if not updated['text']:
+            messages.error(request, '题干不能为空')
+            return redirect(f'{reverse("examination:question-create", args=[exam.id])}?type={q_type}')
+
+        if q_type == 'multiple_choice':
+            options = {'A': request.POST.get('option_a', ''),
+                       'B': request.POST.get('option_b', ''),
+                       'C': request.POST.get('option_c', ''),
+                       'D': request.POST.get('option_d', '')}
+            updated['options'] = options
+            updated['correct_answer'] = request.POST.get('correct_answer', 'A')
+            updated['explanation'] = request.POST.get('explanation', '')
+            if updated['correct_answer'] not in options:
+                messages.error(request, '正确答案必须是 A/B/C/D 之一')
+                return redirect(f'{reverse("examination:question-create", args=[exam.id])}?type={q_type}')
+        elif q_type == 'true_false':
+            updated['correct_answer'] = (request.POST.get('correct_answer') == 'true')
+            updated['explanation'] = request.POST.get('explanation', '')
+        elif q_type == 'code':
+            updated['starter_code'] = request.POST.get('starter_code', '')
+            updated['solution_code'] = request.POST.get('solution_code', '')
+            updated['explanation'] = request.POST.get('explanation', '')
+            try:
+                test_cases = _json.loads(request.POST.get('test_cases', '[]'))
+                if not isinstance(test_cases, list):
+                    raise ValueError('test_cases 必须是 JSON 数组')
+                updated['test_cases'] = test_cases
+            except (ValueError, _json.JSONDecodeError) as e:
+                messages.error(request, f'测试用例格式错误: {e}')
+                return redirect(f'{reverse("examination:question-create", args=[exam.id])}?type={q_type}')
+            from .question_ai import validate_code_question
+            ok, message = validate_code_question(updated)
+            if not ok:
+                messages.error(request, f'参考答案未通过测试用例（{message}）——未保存')
+                return redirect(f'{reverse("examination:question-create", args=[exam.id])}?type={q_type}')
+        elif q_type == 'essay':
+            updated['word_limit'] = int(request.POST.get('word_limit') or 0)
+            updated['rubric'] = request.POST.get('rubric', '')
+            updated['sample_answer'] = request.POST.get('sample_answer', '')
+
+        question = Question.objects.create(
+            exam=exam, question_type=q_type,
+            question_text=updated['text'], points=updated['points'],
+            order=exam.questions.count())
+        # typed detail row（与 exam_assembly.save_generated_questions 同构）
+        if q_type == 'multiple_choice':
+            MultipleChoiceQuestion.objects.create(
+                question=question, options=updated['options'],
+                correct_answer=updated['correct_answer'],
+                explanation=updated['explanation'])
+        elif q_type == 'true_false':
+            TrueFalseQuestion.objects.create(
+                question=question, correct_answer=updated['correct_answer'],
+                explanation=updated['explanation'])
+        elif q_type == 'code':
+            CodeQuestion.objects.create(
+                question=question, starter_code=updated['starter_code'],
+                solution_code=updated['solution_code'],
+                test_cases=updated['test_cases'],
+                explanation=updated['explanation'])
+        elif q_type == 'essay':
+            EssayQuestion.objects.create(
+                question=question, word_limit=updated['word_limit'],
+                rubric=updated['rubric'], sample_answer=updated['sample_answer'])
+        if exam.course_id:
+            kp_ids = request.POST.getlist('knowledge_points')
+            question.knowledge_points.set(
+                exam.course.knowledge_points.filter(pk__in=kp_ids))
+
+        messages.success(request, '题目已添加')
+        return redirect('examination:exam-manage')
+
+    context = {
+        'exam': exam,
+        'create_mode': True,
+        'question_type': q_type,
+        'question_type_label': dict(Question.QUESTION_TYPES).get(q_type, ''),
+        'data': {'text': '', 'points': 5, 'correct_answer': 'A',
+                 'options': {'A': '', 'B': '', 'C': '', 'D': ''},
+                 'starter_code': '', 'solution_code': '', 'test_cases': [],
+                 'explanation': '', 'word_limit': 0, 'rubric': '',
+                 'sample_answer': ''},
+        'option_a': '', 'option_b': '', 'option_c': '', 'option_d': '',
+        'test_cases_json': '[]',
+        'available_kps': (exam.course.knowledge_points.all()
+                          if exam.course_id else None),
+        'selected_kp_ids': [],
+    }
+    return render(request, 'examination/question_form.html', context)
+
+
+@login_required
 def question_edit(request, pk):
     """Manual question editing form (exam creator/staff) — all four types."""
     question = get_object_or_404(Question, pk=pk)
@@ -1533,6 +1665,8 @@ def question_edit(request, pk):
 
     context = {
         'question': question,
+        'create_mode': False,
+        'question_type': question.question_type,
         'data': question_to_dict(question),
         # flat option fields for the template (no `in` operator in DTL)
         'option_a': question_to_dict(question).get('options', {}).get('A', ''),

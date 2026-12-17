@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.6] - 2026-12-02
 
+### Added (试卷可重新生成与手动添加 — 用户指示「生成后应能用 AI 重新搞，还能编辑添加」)
+- **AI 重新生成**：草稿考试已有题目时「AI 生成题目」按钮变为「重新生成」——前端确认（清空现有 N 道题不可恢复）后携带 `replace` 标记提交，服务端清空旧题（级联题型行）再走既有生成管道；**已发布考试拒绝**（先下线，防止进行中尝试失效）；不带 replace 的旧行为不变
+- **手动添加题目**：草稿考试卡片新增「添加题目」下拉（选择/判断/编程/简答四类）→ 新 `question_create` 视图（复用 question_form 模板，`question_type` 变量通用化）——编程题保存前沙箱验证（修复了 validate_code_question 依赖 `type` 键的坑）、知识点按关联课程过滤、与编辑同等的权限/发布校验
+- 测试 9 个：replace 清空再生成/无 replace 拒绝/已发布拒绝、四类表单渲染/选择题创建与知识点绑定/编程题沙箱通过与拒绝/已发布拒绝/他人 403；快速测试 870 → 879
+
 ### Fixed (AI 生成试卷只能生成 10 道题 — 用户反馈)
 - **根因**：题型分布规划模型的 `plan_max_tokens=300`——30 道题的题型数组（~300+ token）被输出预算截断，只回来 ~10 个条目，后续逐题生成就只做 10 道
 - **修复**：① `exam_generation.plan_max_tokens` 300 → **2000**；② **防御性补齐**——规划返回的题型数 < 要求数时用默认配比（选择为主 + 末尾 code/essay）补齐，绝不静默少出题；**规范模式（教师显式配置题型分值）不补齐**，严格遵循配置
-- 测试：规划只返回 10 个题型、要求 30 道 → 仍生成 30 道（1 次 planner + 30 次 worker、补齐段含 code/essay）
+- 测试：规划只返回 10 个题型、要求 30 道 → 仍生成 30 道（1 次 planner + 30 次 worker、补齐段含 code/essay）；快速测试 869 → 870
 
 ### Added (Prince HTML→PDF 导出 — 用户「prince 已安装但 princexml 无法使用」)
 - **根因**：Prince 的可执行文件名是 **`prince.exe`**（`princexml` 是 2011 年前的旧名），且不在 PATH——已定位本机 `C:\Program Files\Prince\engine\bin\prince.exe`（Prince 17，非商用许可）
