@@ -663,6 +663,7 @@ def exam_course_kp_info(request):
     })
 
 
+@login_required
 def exam_create(request):
     """Manual exam creation form (instructor/staff) — the missing web entry
     point for building exams without the CLI."""
